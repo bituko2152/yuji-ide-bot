@@ -214,6 +214,28 @@ function syncTeams(cat, lineup) {
     lineup.teams = ids.map(id => lineup.teams.find(t => t.roleId === id) || emptyTeam(id)).sort((a, b) => pos(a.roleId) - pos(b.roleId));
 }
 
+// ---------------------------------------------------------------- change log
+
+let clientRef = null; // for names in the log (set by startLineupLoop)
+const ROLES = { owners: 'owner', principals: 'team principal', drivers: 'driver', reserves: 'reserve' };
+const nameOf = id => clientRef?.users.cache.get(id)?.tag || id;
+const snapshot = lineup => JSON.parse(JSON.stringify(lineup?.teams || []));
+
+/** One console line per person who came into or left a place in the grid. */
+function logChanges(cat, before, after, why) {
+    const config = readConfig();
+    const teamName = id => config.team_roles?.[id]?.name || id;
+    for (const team of after) {
+        const old = before.find(t => t.roleId === team.roleId) || {};
+        for (const [key, label] of Object.entries(ROLES)) {
+            const ids = list => new Set((list || []).filter(p => p?.id).map(p => p.id));
+            const was = ids(old[key]), now = ids(team[key]);
+            for (const id of now) if (!was.has(id)) console.log(`🪑 [Lineups] ${cat}: ${nameOf(id)} is now ${label} of ${teamName(team.roleId)} (${why}).`);
+            for (const id of was) if (!now.has(id)) console.log(`🪑 [Lineups] ${cat}: ${nameOf(id)} is no longer ${label} of ${teamName(team.roleId)} (${why}).`);
+        }
+    }
+}
+
 // Whether someone is owner / principal of another team of the grid (and only drives here).
 const staffElsewhere = (lineup, team, id) => lineup.teams.some(t => t !== team && [...t.owners, ...t.principals].some(p => p.id === id));
 
@@ -243,7 +265,9 @@ async function refreshMessage(client, cat) {
     const all = readAll();
     const lineup = all[cat];
     if (!lineup) return;
+    const before = snapshot(lineup);
     await syncOwners(client, cat, lineup);
+    logChanges(cat, before, lineup.teams, 'team roles');
     writeAll({ ...readAll(), [cat]: lineup });
     const channel = await channelOf(client, cat);
     const message = channel && lineup.messageId && await channel.messages.fetch(lineup.messageId).catch(() => null);
@@ -308,12 +332,14 @@ async function signDriver(client, cat, teamRoleId, userId, seatType) {
     const all = readAll();
     const lineup = all[cat];
     if (!lineup) return;
+    const before = snapshot(lineup);
     removeDriver(lineup, userId);
     const team = teamOf(lineup, teamRoleId);
     const seats = seatType === 'reserve' ? team.reserves : team.drivers;
     const free = seats.indexOf(null);
     if (free >= 0) seats[free] = { id: userId, flag: null };
     else seats.push({ id: userId, flag: null }); // over the limit: shown, so a person fixes it
+    logChanges(cat, before, lineup.teams, 'contract');
     writeAll({ ...all, [cat]: lineup });
     await refreshMessage(client, cat);
 }
@@ -321,7 +347,9 @@ async function signDriver(client, cat, teamRoleId, userId, seatType) {
 async function releaseDriver(client, cat, userId) {
     const all = readAll();
     const lineup = all[cat];
+    const before = snapshot(lineup);
     if (!lineup || !removeDriver(lineup, userId)) return;
+    logChanges(cat, before, lineup.teams, 'released');
     writeAll({ ...all, [cat]: lineup });
     await refreshMessage(client, cat);
 }
@@ -355,12 +383,13 @@ function seatTeam(cat, userId) {
 const lineupOfMessage = messageId => Object.entries(readAll()).find(([, l]) => l.messageId === messageId)?.[0] || null;
 
 /** Checks an edited text; stores it if valid. Returns the error text, or null. */
-function applyEdit(messageId, text) {
+function applyEdit(messageId, text, editedBy = null) {
     const cat = lineupOfMessage(messageId);
     if (!cat) return null;
     let parsed;
     try { parsed = parseLineup(text); } catch (err) { return err.message; }
     const all = readAll();
+    logChanges(cat, snapshot(all[cat]), parsed.teams, editedBy ? `edited by ${editedBy}` : 'edited');
     all[cat] = { ...all[cat], title: parsed.title, teams: parsed.teams };
     writeAll(all);
     return null;
@@ -405,6 +434,7 @@ async function newSeason(client, cat, season) {
 }
 
 function startLineupLoop(client) {
+    clientRef = client;
     let first = true;
     const check = async () => {
         const config = readConfig();

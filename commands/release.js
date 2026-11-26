@@ -30,7 +30,7 @@ async function release(guild, channel, cat, team, member, endedBy) {
             : `${member} has left **${team.name}** (${cat}). The team role has been removed.`)
         .setTimestamp();
     await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => { });
-    console.log(`👋 [Contracts] ${member.user.tag} left ${team.name} (${cat}).`);
+    console.log(`👋 [Contracts] ${member.user.tag} left ${team.name} (${cat})${endedBy ? ', agreed with the team owner' : ''}.`);
 }
 
 // release_<accept|decline>_<teamRoleId>_<driverId>_<ownerId>
@@ -43,6 +43,7 @@ async function handleReleaseButton(interaction) {
     const team = { roleId: teamRoleId, ...config.team_roles[teamRoleId] };
     const embed = EmbedBuilder.from(interaction.message.embeds[0]);
     if (action === 'decline') {
+        console.log(`❌ [Contracts] ${interaction.user.tag} declined ending their contract with ${team.name} (${team.league}).`);
         return interaction.update({ embeds: [embed.setColor('#e74c3c').addFields({ name: 'Status', value: `❌ Declined by ${interaction.user}` })], components: [] });
     }
     const member = await interaction.guild.members.fetch(driverId).catch(() => null);
@@ -103,6 +104,7 @@ module.exports = {
             new ButtonBuilder().setCustomId(`release_decline_${id}`).setLabel('❌ Decline').setStyle(ButtonStyle.Danger)
         );
         await interaction.channel.send({ content: `${target}`, embeds: [embed], components: [row] });
+        console.log(`📝 [Contracts] ${interaction.user.tag} proposed ending ${target.tag}'s contract with ${team.name} (${cat}).`);
         return interaction.reply({ content: `✅ Proposal sent to ${target}.`, flags: MessageFlags.Ephemeral });
     }
 };

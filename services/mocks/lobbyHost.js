@@ -256,10 +256,6 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
         return session.done;
     }
 
-    const carName = i => session?.grid[i - 1]?.name || `car ${i}`;
-    // Where the session is, for the log: "lap 3/7" (race) or the elapsed time.
-    const progress = () => (session?.n === 3 ? `lap ${session.lap || 1}/${settings.laps}` : `${Math.round((Date.now() - session.startedAt) / 1000)} s in`);
-
     function firstFinisher() {
         if (!session || session.finishTimer) return;
         // As in the league: the race ends 60 s after the leader, qualifying 8 s after the first finisher.
@@ -343,7 +339,6 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
                 if (byId(id)) return;
                 players.push({ id, name: pname, team: Number(team), num: Number(team), ping: Number(ping), racing: 0,
                     points: 0.1 - players.length * 0.001, flag: 'class:1/track:1' });
-                log(`➕ [Mocks] ${pname} joined`);
                 // As the game's host: the session settings (*33) only go to everybody when a
                 // session starts. Sent on a join or leave mid-race, every game takes them as a
                 // new session ("race finished", crashes); the newcomer gets theirs in *30.
@@ -356,8 +351,6 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
                 const p = byId(f[1]);
                 if (!p) return;
                 players.splice(players.indexOf(p), 1);
-                const racing = session?.grid.some(g => g.id === p.id);
-                log(`➖ [Mocks] ${p.name} left${racing ? ` mid-${SESSION_NAMES[session.n].toLowerCase()} (${progress()})` : ''}`);
                 // Everybody of the session's grid gone: end it now (else it waits for the safety timeout).
                 if (session && !session.grid.some(g => byId(g.id))) endSession('everybody left');
                 sendRoster();
@@ -370,7 +363,6 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
                 if (f[1] !== '2' || !session) break;
                 const p = byId(f[2]);
                 if (p && p.id !== hostId && !session.grid.some(g => g.id === p.id)) {
-                    log(`👀 [Mocks] ${p.name} joins the running ${SESSION_NAMES[session.n]} as a spectator`);
                     sendGrid(session.n, p.id);
                 }
                 break;
@@ -410,7 +402,6 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
                 if (session.n === 3 && car.laps + 1 > session.lap && car.laps < settings.laps) {
                     session.lap = car.laps + 1;
                     reliable(['103', lobby, String(session.lap)]);
-                    log(`🔄 [Mocks] Lap ${session.lap}/${settings.laps} · leader ${carName(Number(f[1]))}`);
                 }
                 // Race: the first car to complete every lap starts the 60 s for the rest
                 // (a player's own *18 can come before the last lap, so it's ignored).
@@ -426,7 +417,6 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
                 // quitting isn't a finish; that one showed everybody the chequered flag).
                 if (session.n === 3 && car.laps < settings.laps) break;
                 Object.assign(car, { finished: true, total: Number(f[2]), best: Number(f[4]) || car.best });
-                if (!car.logged) { car.logged = true; log(`🏁 [Mocks] ${carName(Number(f[1]))} finished (${Number(f[2]).toFixed(2)} s)`); }
                 session.cars.set(Number(f[1]), car);
                 // Everybody still in the lobby finished (whoever left doesn't count).
                 if (session.grid.every((p, i) => !byId(p.id) || session.cars.get(i + 1)?.finished)) endSession('all finished');

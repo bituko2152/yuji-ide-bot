@@ -26,6 +26,7 @@ async function handleContractButton(interaction) {
 
     if (action === 'decline') {
         contractStore.updateContract(contractId, c => { c.status = 'declined'; });
+        console.log(`❌ [Contracts] ${interaction.user.tag} declined the ${contract.seatLabel} offer from ${contract.teamName} (${contract.categoria}).`);
 
         const updatedEmbed = EmbedBuilder.from(originalEmbed)
             .setColor('#e74c3c')
@@ -50,6 +51,7 @@ async function handleContractButton(interaction) {
             c.acceptedAt = now;
             c.grantAt = grantAt;
         });
+        console.log(`🤝 [Contracts] ${interaction.user.tag} accepted the ${contract.seatLabel} offer from ${contract.teamName} (${contract.categoria}); roles in 24 h.`);
 
         const updatedEmbed = EmbedBuilder.from(originalEmbed)
             .setColor('#2ecc71')

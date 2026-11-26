@@ -54,8 +54,6 @@ class RaceRecorder {
                 break;
             }
             case '33':
-                // Raw session messages, for the console (where does the game say the track?).
-                if (f[1] !== '3') console.log(`🎬 [Replay] *${f.join('|').slice(0, 400)}`);
                 // *33|1|1 is the copy sent to a driver joining mid-session: same session, keep recording.
                 if (f[1] === '1' && f[2] !== '1') {
                     this.reset();
@@ -112,8 +110,8 @@ class RaceRecorder {
 
     /** One line for the console: what the lobby sent this session. */
     summary() {
-        const top = Object.entries(this.counts).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => `*${t}:${n}`).join(' ');
-        return `settings=${this.settings ? `${this.settings.raw} mode=${this.settings.mode}/${this.settings.duration}` : 'no'} tracks=${this.tracks.join(',')} track=${this.track} cars=${this.cars.size} msgs ${top}`;
+        const s = this.settings;
+        return `${this.cars.size} cars, ${s ? `${s.laps} laps, class ${s.carClass}` : 'no settings'}${this.track ? `, track ${this.track}` : ''}`;
     }
 }
 

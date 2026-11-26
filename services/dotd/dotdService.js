@@ -184,6 +184,7 @@ async function start(interaction) {
     const all = readAll();
     all[message.id] = poll;
     writeAll(all);
+    console.log(`🏆 [DOTD] "${title}" opened by ${interaction.user.tag} in #${interaction.channel.name} (${drivers.length} drivers).`);
     return interaction.editReply('✅ Driver of the Day poll posted.');
 }
 

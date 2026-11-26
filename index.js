@@ -202,7 +202,7 @@ client.once('clientReady', async () => {
     // Live list of online lobbies (queries the game's master servers directly).
     startLobbyLoop(client);
 
-    // Announces the developer's Steam news posts (patches, updates).
+    // Announces Steam store sales (news posts are off: ANNOUNCE_POSTS in newsService).
     startNewsLoop(client);
 
     // Bot status: how many people are playing UR2D2 right now (Steam).

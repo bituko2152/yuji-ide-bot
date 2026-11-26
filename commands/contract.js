@@ -160,6 +160,7 @@ module.exports = {
             granted: false
         });
 
+        console.log(`📝 [Contracts] ${interaction.user.tag} offered ${target.tag} a ${seatLabel} seat at ${team.name} (${categoria}).`);
         return interaction.reply({ content: `✅ ${seatLabel} offer sent to ${target} for **${team.name}**.`, flags: MessageFlags.Ephemeral });
     }
 };

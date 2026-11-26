@@ -139,6 +139,7 @@ async function handleModal(interaction) {
         });
         remember(sent.id, { guildId: interaction.guildId, channelId: sent.channelId, by: interaction.user.id, at: Date.now() });
         await interaction.editReply('✅ Message sent.');
+        console.log(`📝 [Messages] ${interaction.user.tag} sent a message in #${interaction.channel.name}${images.length ? ` (${images.length} image(s))` : ''}.`);
         const attached = images.length ? `\n-# ${images.length} image${images.length === 1 ? '' : 's'} attached` : '';
         return log(interaction, `📝 <@${interaction.user.id}> sent ${sent.url}\n${block(text, 1800)}${attached}`);
     }
@@ -151,10 +152,11 @@ async function handleModal(interaction) {
 
     // A league lineup: the text must keep its format, and becomes the stored grid.
     if (lineups.lineupOfMessage(messageId)) {
-        const error = lineups.applyEdit(messageId, text);
+        const error = lineups.applyEdit(messageId, text, interaction.user.tag);
         if (error) return interaction.editReply(`❌ Not saved, the lineup format is broken: ${error}`);
         await lineups.refreshMessage(interaction.client, lineups.lineupOfMessage(messageId));
         await interaction.editReply('✅ Lineup updated.');
+        console.log(`✏️ [Messages] ${interaction.user.tag} edited the ${lineups.lineupOfMessage(messageId)} lineup.`);
         const after = lineups.messageText(await message.fetch().catch(() => message));
         return log(interaction, `✏️ <@${interaction.user.id}> edited ${message.url}
 **Before:**
@@ -166,6 +168,7 @@ ${block(after, 900)}`);
     // The images stay; only the text changes.
     await message.edit({ content: text, allowedMentions: { parse: [] } });
     await interaction.editReply('✅ Message edited.');
+    console.log(`✏️ [Messages] ${interaction.user.tag} edited a message in #${message.channel?.name || message.channelId}.`);
     await log(interaction, `✏️ <@${interaction.user.id}> edited ${message.url}\n**Before:**\n${block(before, 900)}\n**After:**\n${block(text, 900)}`);
 }
 

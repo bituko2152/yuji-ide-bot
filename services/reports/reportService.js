@@ -330,13 +330,16 @@ async function handleConfirmButton(interaction) {
 
     const poll = pollStore.getPoll(messageId);
     if (!poll?.draft) return interaction.update({ content: '⚠️ Already submitted or expired.', components: [] });
+    // Posting the result and saving the penalty can take longer than the 3 s Discord
+    // waits for an answer: acknowledge now, edit the private view at the end.
+    await interaction.deferUpdate();
 
     const reportsChannel = await interaction.client.channels.fetch(config.reports_channel).catch(() => null);
     const message = await reportsChannel?.messages.fetch(messageId).catch(() => null);
     const target = config.report_results_channel
         ? await interaction.client.channels.fetch(config.report_results_channel).catch(() => null) : null;
     if (!message || !target) {
-        return interaction.update({ content: '❌ Report message or results channel (config "report_results_channel") not found.', components: [] });
+        return interaction.editReply({ content: '❌ Report message or results channel (config "report_results_channel") not found.', components: [] });
     }
 
     const r = poll.report;
@@ -365,12 +368,12 @@ async function handleConfirmButton(interaction) {
         delete p.draft;
     });
     await message.edit({ ...render(updated), allowedMentions: { parse: [] } });
+    await interaction.editReply({ content: rectifying ? '✅ Rectification posted.' : '✅ Result submitted.', components: [] }).catch(() => { });
     await savePenalty({
         reportId: poll.reportId, resultMessageId: sent.id, replacedMessageId: previous?.id,
         discordId: r.culpritId, round: r.round, level: updated.submitted.level, ...d, proof: r.proof,
         stewardId: interaction.user.id, at: Date.now()
     }).catch(err => console.error(`❌ [Penalties] Report ${poll.reportId} not saved:`, err.message));
-    return interaction.update({ content: rectifying ? '✅ Rectification posted.' : '✅ Result submitted.', components: [] });
 }
 
 // ---------------------------------------------------------------- recovery

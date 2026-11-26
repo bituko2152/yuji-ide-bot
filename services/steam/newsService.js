@@ -17,6 +17,8 @@ const { EmbedBuilder } = require('discord.js');
  * on that game's Steam page (no third-party press articles).
  *
  * Store sales are announced too (they aren't news posts): see checkSale.
+ * ANNOUNCE_POSTS = false turns the posts off (sales stay): new posts are only
+ * remembered, so turning it back on doesn't post the old ones.
  * Nothing here ever pings anyone.
  *
  * First run of each game: remembers its current posts and announces nothing.
@@ -25,6 +27,7 @@ const { EmbedBuilder } = require('discord.js');
 
 const CHECK_EVERY_MS = 10 * 60 * 1000;
 const REMEMBER = 50;
+const ANNOUNCE_POSTS = false;
 const CLAN_IMAGE_BASE = 'https://clan.akamai.steamstatic.com/images/';
 
 const storeFile = dataFile('steamNews.json');
@@ -204,6 +207,10 @@ async function checkGame(client, game, store) {
 
     const fresh = news.filter(n => !known.seen.includes(n.gid)).sort((a, b) => a.date - b.date);
     if (!fresh.length) return;
+    if (!ANNOUNCE_POSTS) {
+        known.seen = [...fresh.reverse().map(n => n.gid), ...known.seen].slice(0, REMEMBER);
+        return;
+    }
 
     const channel = await client.channels.fetch(game.channel).catch(() => null);
     if (!channel) {
@@ -235,7 +242,7 @@ function startNewsLoop(client) {
     const tick = () => checkNews(client).catch(err => console.error('❌ [News]', err.message));
     tick();
     setInterval(tick, CHECK_EVERY_MS);
-    console.log('📰 [News] Steam news announcements started.');
+    console.log(`📰 [News] Steam ${ANNOUNCE_POSTS ? 'news and sales' : 'sales'} announcements started.`);
 }
 
 module.exports = { startNewsLoop, fetchNews, buildEmbed, bbcodeToMarkdown, headerImage };
