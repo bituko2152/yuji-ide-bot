@@ -23,7 +23,8 @@ which lets the bot read live races and host game lobbies itself, without running
 | | Anonymous weekly attendance check, run on the league calendar so it skips break weeks |
 | **Live races** | Live list of online game lobbies, updated from the game's master servers |
 | | `/results listen`: joins a lobby *invisibly* and posts the qualifying and race classification as CSV, with a provisional one from the laps recorded if a race is cut short |
-| | **HTML race replays**: a self-contained page with a TV-style timing tower, onboard camera, minimap, weather and pit stops, and best-lap ordering with sector times for qualifying |
+| | **HTML race replays**: a self-contained page with a TV-style timing tower, onboard camera, minimap, weather and pit stops, and best-lap ordering with sector times for qualifying; laid out for touch on phones |
+| | **Open in browser**: a button on each replay (and *Apps → Open replay in browser* on any replay) links to a [viewer page](docs/replay/) that plays it in the browser, iPhone included |
 | | `/upload replay`: publishes a replay on the league website |
 | **Practice** | Daily practice lobbies **hosted by the bot itself**: track, laps and weather from the league calendar, then qualifying and races back to back |
 | **Race control** | `/incidents`: stewards get a list of possible incidents, tyre rule checks and connection gaps from a race replay |
@@ -131,6 +132,7 @@ services/
   mocks/            Bot-hosted practice lobbies (headless game host)
   steam/            Lobby list, news and sales, leaderboards, profiles
 assets/replay/      Replay page template
+docs/replay/        Replay viewer (GitHub Pages)
 test/               Tests (node --test)
 scripts/            One-off tools (Steam login)
 ```

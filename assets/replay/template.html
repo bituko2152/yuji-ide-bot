@@ -7,7 +7,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>/*__REPLAY_TITLE__*/</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Titillium+Web:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap">
@@ -178,6 +178,58 @@ details.liv summary { cursor: pointer; font-family: var(--font-display); font-we
 .keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: .88rem; }
 .keys dt { text-align: right; white-space: nowrap; }
 .keys dd { margin: 0; color: var(--muted); }
+
+/* Panels over the track fade out while a car drives under them. */
+.tower, .card, #mini { transition: opacity .35s ease; }
+.covered { opacity: .15 !important; }
+.tower.collapsed .rows { display: none; }
+#cv { touch-action: none; }
+button.mob { display: none; }
+
+/* ---------- Phones (body.mobile; .land = landscape, .port = portrait) ---------- */
+.mobile .keys-hint { display: none; }
+.mobile .btn .lb { display: none; }
+.mobile .bar .btn { min-width: 44px; min-height: 44px; padding: 0 12px; font-size: 1rem; }
+.mobile button.mob { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0 8px; font: 600 .9rem var(--font-data);
+  color: var(--fg); background: none; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.mobile .bar { flex-wrap: nowrap; gap: 8px; padding: 6px 8px; }
+.mobile .scrub { flex: 1 1 auto; gap: 8px; }
+.mobile .scrub input { height: 32px; }
+.mobile .clock { font-size: .78rem; }
+.mobile .grp button, .mobile .drv { min-height: 44px; }
+
+/* Landscape: the replay fills the screen, the controls float over it (tap the track to show / hide them). */
+body.land { overflow: hidden; }
+.land .wrap { padding: 0; }
+.land header, .land .drivers-out, .land details.liv, .land #note { display: none; }
+.land .view { position: fixed; inset: 0; width: 100vw; height: 100dvh; aspect-ratio: auto; max-width: none; border-radius: 0; z-index: 1; }
+.land .tower, .land .card { left: max(calc(1.6 * var(--u)), env(safe-area-inset-left)); }
+.land #mini { right: max(calc(1.6 * var(--u)), env(safe-area-inset-right)); }
+.land .tower .head { pointer-events: auto; cursor: pointer; }
+.land .bar { position: fixed; z-index: 4; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
+  bottom: max(8px, env(safe-area-inset-bottom)); background: rgba(20, 24, 29, .88); backdrop-filter: blur(6px); transition: opacity .25s ease; }
+.land.hidectl .bar { opacity: 0; pointer-events: none; }
+.land:not(.hidectl) .card { bottom: calc(var(--barh, 0px) + 16px); }
+
+/* Portrait: the track on top, the controls and the standings (tap a row to follow) below. */
+.port .wrap { padding-inline: 8px; gap: 8px; }
+.port h1 { font-size: 1.3rem; }
+.port .tower { position: static; width: auto; max-height: none; font-size: 15px; pointer-events: auto; }
+.port .trow { grid-template-columns: 1.7em 3px 1fr auto auto 1.5em; padding: .45em .65em .45em .4em; cursor: pointer; }
+.port .trow.q { grid-template-columns: 1.7em 3px 1fr auto 4.6em auto 1.5em; }
+.port .trow .tag { position: static; aspect-ratio: auto; height: 1.3em; border-radius: .25em; box-shadow: none; }
+
+/* Options sheet (the ⋯ button) */
+.sheet { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .5); display: grid; align-items: end; }
+.sheet[hidden] { display: none; }
+.sheet-box { background: var(--panel); border-top: 1px solid var(--line); border-radius: 12px 12px 0 0; width: 100%; max-width: 640px; justify-self: center;
+  padding: 10px 16px calc(16px + env(safe-area-inset-bottom)); max-height: 85dvh; overflow-y: auto; display: grid; gap: 14px; box-sizing: border-box; }
+.sheet-top { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-display); font-size: 1.1rem; letter-spacing: .06em; text-transform: uppercase; }
+.sheet-top button { min-width: 44px; min-height: 44px; background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--fg); font-size: 1rem; cursor: pointer; }
+#sheetGroups { display: grid; gap: 12px; }
+.sheet .grp { flex-wrap: wrap; gap: 6px; }
+.sheet .grp > span { flex: 0 0 100%; margin: 0; }
+.sheet h4 { margin: 0; font-size: .78rem; color: var(--muted); font-weight: 500; letter-spacing: .08em; text-transform: uppercase; }
 </style>
 
 </head>
@@ -205,10 +257,10 @@ details.liv summary { cursor: pointer; font-family: var(--font-display); font-we
     <canvas id="mini" aria-label="Whole track with every car"></canvas>
   </div>
 
-  <div class="drivers" id="drivers" role="group" aria-label="Choose the driver to follow"></div>
+  <div class="drivers-out" id="driversOut"><div class="drivers" id="drivers" role="group" aria-label="Choose the driver to follow"></div></div>
 
   <div class="bar">
-    <button class="btn" id="play" type="button">Play</button>
+    <button class="btn" id="play" type="button" aria-label="Play"><span class="ic" aria-hidden="true">▶</span> <span class="lb">Play</span></button>
     <div class="grp" id="speeds" role="group" aria-label="Playback speed"><span>Speed</span></div>
     <div class="grp" id="zooms" role="group" aria-label="Camera zoom"><span>Zoom</span></div>
     <div class="grp" id="lagview" role="group" aria-label="Driver latency"><span>Latency</span></div>
@@ -219,6 +271,22 @@ details.liv summary { cursor: pointer; font-family: var(--font-display); font-we
     <div class="scrub">
       <input id="seek" type="range" min="0" value="0" step="1" aria-label="Race time">
       <span class="clock" id="clock">0:00.0 <small>/ 0:00</small></span>
+    </div>
+    <button class="mob" id="spdBtn" type="button" aria-label="Playback speed">1×</button>
+    <button class="mob" id="moreBtn" type="button" aria-label="More options" aria-expanded="false">⋯</button>
+  </div>
+
+  <div id="towerSlot"></div>
+
+  <div class="sheet" id="sheet" role="dialog" aria-label="Options" hidden>
+    <div class="sheet-box">
+      <div class="sheet-top"><span>Options</span><button type="button" id="sheetClose" aria-label="Close">✕</button></div>
+      <div id="sheetGroups"></div>
+      <div class="grp" id="toggles" role="group" aria-label="Show"><span>Show</span>
+        <button type="button" data-t="names">Names</button><button type="button" data-t="mini">Minimap</button><button type="button" data-t="hud">Graphics</button><button type="button" data-t="fs">Fullscreen</button>
+      </div>
+      <h4>Follow</h4>
+      <div id="sheetDrivers"></div>
     </div>
   </div>
 
@@ -1078,6 +1146,8 @@ function draw() {
     g.globalAlpha = 1;
   }
   drawRain(g, wx, t / HZ);
+  lastView = { now, sx, sy };
+  fadeCovered(now, sx, sy);
   snd.frame(now, sx, sy, wx);
   const al = alertAt(k), pop = document.getElementById('wxAlert');
   if (al) {
@@ -1120,7 +1190,7 @@ function draw() {
   }
   document.querySelector('.tower').style.setProperty('--rows', st.length);
   setHTML('rows', st.map(o =>
-    `<div class="trow${QUALI ? ' q' : ''}${o.c.id === followId ? ' me' : ''}${o.out ? ' out' : ''}${o.finished ? ' fin' : ''}"><span class="pos">${o.pos}</span><span class="tbar" style="background:${colorOf(o.c)}"></span><span class="tla">${o.c.tla}</span>${QUALI ? sectorBars(o, k) : ''}<span class="gap">${o.out ? 'OUT' : o.gap}</span>${tyreBadge(tyreAt(o.c.id, k)) || '<span></span>'}${o.finished ? '<span class="tag fin" title="Finished"></span>' : inPit(o.c.id, k) ? '<span class="tag pit" title="In the pit lane">P</span>' : ''}</div>`).join(''));
+    `<div class="trow${QUALI ? ' q' : ''}${o.c.id === followId ? ' me' : ''}${o.out ? ' out' : ''}${o.finished ? ' fin' : ''}" data-id="${o.c.id}"><span class="pos">${o.pos}</span><span class="tbar" style="background:${colorOf(o.c)}"></span><span class="tla">${o.c.tla}</span>${QUALI ? sectorBars(o, k) : ''}<span class="gap">${o.out ? 'OUT' : o.gap}</span>${tyreBadge(tyreAt(o.c.id, k)) || '<span></span>'}${o.finished ? '<span class="tag fin" title="Finished"></span>' : inPit(o.c.id, k) ? '<span class="tag pit" title="In the pit lane">P</span>' : ''}</div>`).join(''));
   const me = st.find(o => o.c.id === followId);
   document.getElementById('cardPos').textContent = me ? me.pos : '–';
   document.getElementById('cardStripe').style.background = colorOf(f);
@@ -1145,7 +1215,29 @@ function draw() {
   const li = liveryOf(f); if (li && document.getElementById('cardImg').src !== li.src) document.getElementById('cardImg').src = li.src;
 
 }
-let lastHud = 0, lastSpeed = 0, hudDirty = true;
+let lastHud = 0, lastSpeed = 0, hudDirty = true, lastView = null;
+
+// Panels over the track (tower, driver card, minimap) fade to 15% while any car is
+// under them, and come back once it has left (a little further out, so they don't flicker).
+const viewEl = document.querySelector('.view');
+const FADERS = [document.querySelector('.tower'), document.querySelector('.card'), mini];
+function fadeCovered(now, sx, sy) {
+  const vr = viewEl.getBoundingClientRect();
+  for (const el of FADERS) {
+    if (el.parentNode !== viewEl || el.style.visibility === 'hidden') { el.classList.remove('covered'); continue; }
+    const r = el.getBoundingClientRect();
+    if (!r.width) { el.classList.remove('covered'); continue; }
+    const L = r.left - vr.left, T = r.top - vr.top;
+    const m = CAR_LEN * zoom / 2 + (el.classList.contains('covered') ? 24 : 6);
+    let hit = false;
+    for (const c of cars) {
+      const p = now[c.id]; if (!p || (QUALI && c.id !== followId)) continue;
+      const X = sx(p.x), Y = sy(p.y);
+      if (X > L - m && X < L + r.width + m && Y > T - m && Y < T + r.height + m) { hit = true; break; }
+    }
+    el.classList.toggle('covered', hit);
+  }
+}
 const htmlCache = {};
 function setHTML(id, html) { if (htmlCache[id] !== html) { htmlCache[id] = html; document.getElementById(id).innerHTML = html; } }
 
@@ -1155,8 +1247,11 @@ function loop(ts) {
   if (playing) requestAnimationFrame(loop); else last = null;
 }
 function setPlaying(on) {
-  playing = on; document.getElementById('play').textContent = on ? 'Pause' : 'Play';
-  snd.jumped = true; snd.apply();
+  playing = on;
+  const pb = document.getElementById('play');
+  pb.querySelector('.ic').textContent = on ? '❚❚' : '▶'; pb.querySelector('.lb').textContent = on ? 'Pause' : 'Play';
+  pb.setAttribute('aria-label', on ? 'Pause' : 'Play');
+  snd.jumped = true; snd.apply(); showControls(true);
   if (on) { if (t >= total - 1) t = 0; requestAnimationFrame(loop); }
 }
 
@@ -1184,7 +1279,7 @@ function group(id, values, label, current, set) {
     el.append(b);
   }
 }
-group('speeds', [0.5, 1, 2, 4], v => v + '×', 1, v => { speed = v; });
+group('speeds', [0.5, 1, 2, 4], v => v + '×', 1, v => { speed = v; document.getElementById('spdBtn').textContent = v + '×'; });
 group('zooms', ZOOMS, v => ['Far', 'Mid', 'Close'][ZOOMS.indexOf(v)], ZOOMS[2], v => { zoom = v; });
 if (QUALI) for (const el of document.querySelectorAll('#lagview, .lagkey')) el.style.display = 'none';
 else group('lagview', [true, false], v => (v ? 'As seen in game' : 'Raw'), true, v => { latency = v; lastOrder = []; hudDirty = true; });
@@ -1269,27 +1364,66 @@ document.addEventListener('keydown', e => {
   if (handled) e.preventDefault();
 });
 
-// ---- Free cam: drag to pan (switches to free cam), wheel to zoom
+// ---- Track gestures: drag to pan (switches to free cam), pinch or wheel to zoom,
+// tap a car to follow it, tap elsewhere (phone, landscape) to show / hide the controls.
+const ZOOM_MAX = 2;
+function zoomTo(z) {
+  zoom = Math.min(ZOOM_MAX, Math.max(minZoom(), z));
+  for (const b of document.querySelectorAll('#zooms button')) b.setAttribute('aria-pressed', 'false');
+  draw();
+}
+function carAt(clientX, clientY) {
+  if (!lastView) return null;
+  const r = cv.getBoundingClientRect(), x = clientX - r.left, y = clientY - r.top;
+  let best = null, bestD = Math.max(28, CAR_LEN * zoom * 0.7);
+  for (const c of cars) {
+    const p = lastView.now[c.id]; if (!p || (QUALI && c.id !== followId)) continue;
+    const d = Math.hypot(lastView.sx(p.x) - x, lastView.sy(p.y) - y);
+    if (d < bestD) { bestD = d; best = c; }
+  }
+  return best;
+}
 {
-  const view = document.querySelector('.view');
-  let drag = null;
+  const view = viewEl, ptrs = new Map();
+  let drag = null, pinch = null, tap = null;
+  const two = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y) || 1; };
   cv.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
-    if (!freeCam) setFreeCam(true);
-    drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); view.classList.add('panning');
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    cv.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 1) { drag = { x: e.clientX, y: e.clientY, moved: false }; tap = { x: e.clientX, y: e.clientY, at: performance.now() }; }
+    else if (ptrs.size === 2) { pinch = { d: two(), z: zoom }; drag = null; tap = null; }
   });
   cv.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && ptrs.size >= 2) { zoomTo(pinch.z * two() / pinch.d); return; }
     if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
+      drag.moved = true; tap = null;
+      if (!freeCam) setFreeCam(true);
+      view.classList.add('panning');
+    }
+    if (!drag.moved) return;
     free.x -= (e.clientX - drag.x) / zoom; free.y -= (e.clientY - drag.y) / zoom;
-    drag = { x: e.clientX, y: e.clientY }; draw();
+    drag.x = e.clientX; drag.y = e.clientY; draw();
   });
-  const endDrag = () => { drag = null; view.classList.remove('panning'); };
-  cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+  const end = e => {
+    ptrs.delete(e.pointerId);
+    if (e.type === 'pointerup' && tap && performance.now() - tap.at < 400) {
+      const c = carAt(e.clientX, e.clientY);
+      if (c) { follow(c.id); showControls(true); }
+      else if (document.body.classList.contains('land')) showControls(document.body.classList.contains('hidectl'));
+    }
+    tap = null;
+    if (ptrs.size < 2) pinch = null;
+    if (ptrs.size === 1) { const [p] = ptrs.values(); drag = { x: p.x, y: p.y, moved: false }; }
+    if (!ptrs.size) { drag = null; view.classList.remove('panning'); }
+  };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   cv.addEventListener('wheel', e => {
     e.preventDefault();
-    zoom = Math.min(2, Math.max(minZoom(), zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-    for (const b of document.querySelectorAll('#zooms button')) b.setAttribute('aria-pressed', 'false');
-    draw();
+    zoomTo(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
   }, { passive: false });
 }
 document.addEventListener('keydown', e => {
@@ -1331,6 +1465,74 @@ document.addEventListener('keydown', e => {
     img.src = URL.createObjectURL(file);
   };
 }
+
+// ---- Phones: same page, laid out for touch (body.mobile + .land / .port).
+// Tablets and computers keep the normal layout.
+const sheet = document.getElementById('sheet'), barEl = document.querySelector('.bar');
+const towerEl = document.querySelector('.tower'), cardEl = document.querySelector('.card');
+const MOVABLE = ['speeds', 'zooms', 'lagview', 'sound'].map(id => document.getElementById(id));
+const coarse = matchMedia('(pointer: coarse)');
+let hideTimer = null;
+// Landscape: the controls float over the track and hide 4 s after the last touch while playing.
+function showControls(on) {
+  const body = document.body;
+  body.classList.toggle('hidectl', !on && body.classList.contains('land'));
+  clearTimeout(hideTimer);
+  if (on && playing && body.classList.contains('land')) {
+    hideTimer = setTimeout(() => { if (sheet.hidden && playing) body.classList.add('hidectl'); }, 4000);
+  }
+  body.style.setProperty('--barh', barEl.offsetHeight + 'px');
+}
+function layout() {
+  const mobile = coarse.matches && Math.min(innerWidth, innerHeight) < 700;
+  const land = mobile && innerWidth > innerHeight;
+  const body = document.body;
+  body.classList.toggle('mobile', mobile); body.classList.toggle('land', land); body.classList.toggle('port', mobile && !land);
+  if (!land) body.classList.remove('hidectl');
+  const scrub = barEl.querySelector('.scrub'), drivers = document.getElementById('drivers');
+  if (mobile) { for (const g of MOVABLE) document.getElementById('sheetGroups').append(g); document.getElementById('sheetDrivers').append(drivers); }
+  else { for (const g of MOVABLE) barEl.insertBefore(g, scrub); document.getElementById('driversOut').append(drivers); }
+  if (mobile && !land) document.getElementById('towerSlot').append(towerEl);
+  else if (towerEl.parentNode !== viewEl) viewEl.insertBefore(towerEl, cardEl);
+  if (!land) towerEl.classList.remove('collapsed');
+  hudDirty = true; showControls(true); if (W) draw();
+}
+addEventListener('resize', layout);
+coarse.addEventListener?.('change', layout);
+layout();
+
+// Tap the tower's head (landscape) to fold it; tap a row (portrait) to follow that driver.
+towerEl.querySelector('.head').addEventListener('click', () => {
+  if (document.body.classList.contains('land')) { towerEl.classList.toggle('collapsed'); draw(); }
+});
+document.getElementById('rows').addEventListener('click', e => {
+  const row = e.target.closest('.trow');
+  if (row && document.body.classList.contains('port')) follow(row.dataset.id);
+});
+barEl.addEventListener('pointerdown', () => showControls(true));
+document.getElementById('spdBtn').onclick = () => pressGroup('speeds', 'cycle');
+
+// Options sheet (⋯): speed, zoom, latency, sound, what to show, who to follow.
+const TOGGLES = {
+  names: [() => showNames, () => { showNames = !showNames; store.set('ur2d2:names', showNames); }],
+  mini: [() => mini.style.visibility !== 'hidden', () => { mini.style.visibility = mini.style.visibility === 'hidden' ? '' : 'hidden'; }],
+  hud: [() => towerEl.style.visibility !== 'hidden', () => { const v = towerEl.style.visibility === 'hidden' ? '' : 'hidden'; for (const el of document.querySelectorAll('.tv')) el.style.visibility = v; }],
+  fs: [() => !!document.fullscreenElement, () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => { }); }],
+};
+const fsBtn = document.querySelector('#toggles [data-t="fs"]');
+if (!document.fullscreenEnabled) fsBtn.hidden = true;
+function syncToggles() { for (const b of document.querySelectorAll('#toggles button')) b.setAttribute('aria-pressed', TOGGLES[b.dataset.t][0]() ? 'true' : 'false'); }
+for (const b of document.querySelectorAll('#toggles button')) b.onclick = () => { TOGGLES[b.dataset.t][1](); syncToggles(); hudDirty = true; draw(); };
+document.addEventListener('fullscreenchange', () => { syncToggles(); setTimeout(layout, 100); });
+function openSheet(open) {
+  sheet.hidden = !open; document.getElementById('moreBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) syncToggles();
+  showControls(true);
+}
+document.getElementById('moreBtn').onclick = () => openSheet(sheet.hidden);
+document.getElementById('sheetClose').onclick = () => openSheet(false);
+sheet.addEventListener('click', e => { if (e.target === sheet) openSheet(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) openSheet(false); });
 
 // Open at the start of the race.
 t = 0;

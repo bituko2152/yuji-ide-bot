@@ -6,6 +6,7 @@ const { RaceRecorder } = require('../replay/recorder');
 const path = require('path');
 const { Worker } = require('worker_threads');
 const { renderReplay } = require('../replay/render');
+const { openButtonRow } = require('../replay/webLink');
 
 /*
  * League results: /results listen follows an online lobby and posts each
@@ -229,7 +230,7 @@ function watch(client, lobby, channelId) {
             const { html, trackName } = await renderReplay(data, { lobbyName: lobby.name });
             const plain = trackName.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '_');
             const name = `${base}_${plain}_${what}_replay.html`;
-            await msg.edit({ content: '', files: [new AttachmentBuilder(Buffer.from(html, 'utf-8'), { name })] });
+            await msg.edit({ content: '', files: [new AttachmentBuilder(Buffer.from(html, 'utf-8'), { name })], components: [openButtonRow()] });
         } catch (err) {
             console.error('❌ [Results] Replay:', err);
             await msg.edit({ content: `⚠️ Couldn't create the replay: ${err.message}` }).catch(() => { });
