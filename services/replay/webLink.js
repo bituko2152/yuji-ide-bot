@@ -1,4 +1,4 @@
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, MessageReferenceType } = require('discord.js');
 
 /*
  * "Open in browser" for replays: phones (iPhones above all) can't open an .html
@@ -27,9 +27,32 @@ function viewerUrl(attachment) {
     return `${VIEWER}#${u.pathname.slice(1)}${u.search}`;
 }
 
+// A forward is the forwarder's message with a copy of the original inside:
+// the original is fetched (Yuji's own, with a fresh link) when Yuji can still read it.
+async function originalOf(message) {
+    const ref = message?.reference;
+    if (ref?.type !== MessageReferenceType.Forward || !ref.messageId) return null;
+    try {
+        const channel = await message.client.channels.fetch(ref.channelId);
+        return await channel.messages.fetch(ref.messageId);
+    } catch {
+        return null;
+    }
+}
+
 // The button's message, or the message picked with the context menu.
 async function sendLink(interaction, message) {
-    const replay = replayOf(message, interaction.client.user.id);
+    const botId = interaction.client.user.id;
+    let replay = replayOf(message, botId);
+    if (!replay && message?.reference?.type === MessageReferenceType.Forward) {
+        replay = replayOf(await originalOf(message), botId);
+        if (!replay) {
+            return interaction.reply({
+                content: "❌ I can't open this forward: the original replay was deleted or is in a channel I can't read.",
+                flags: MessageFlags.Ephemeral
+            });
+        }
+    }
     if (!replay) return interaction.reply({ content: '❌ There is no Yuji replay in this message.', flags: MessageFlags.Ephemeral });
     const url = viewerUrl(replay);
     const row = url.length <= MAX_BUTTON_URL

@@ -173,7 +173,7 @@ client.once('clientReady', async () => {
             ),
             {
                 // Commands only for the other servers (mobile stewards) stay out of this one.
-                body: commandsArray.filter(c => !client.commands.get(c.name).extraServersOnly)
+                body: commandsArray.filter(c => !client.commands.get(c.name).extraServersOnly && !client.commands.get(c.name).global)
             }
         );
 
@@ -189,7 +189,7 @@ client.once('clientReady', async () => {
     const extraServers = readConfig().extra_servers;
     for (const server of extraServers) {
         if (!server.id) continue;
-        const body = commandsArray.filter(c => (server.commands || []).includes(c.name))
+        const body = commandsArray.filter(c => (server.commands || []).includes(c.name) && !client.commands.get(c.name).global)
             .map(c => client.commands.get(c.name).dataFor?.(server.id) || c);
         try {
             await rest.put(Routes.applicationGuildCommands(process.env.CLIENT_ID, server.id), { body });
@@ -197,6 +197,16 @@ client.once('clientReady', async () => {
         } catch (error) {
             console.error(`❌ Could not register commands in server ${server.id}:`, error.message);
         }
+    }
+
+    // Commands for every server Yuji is in (e.g. "Open replay in browser", as
+    // replays get forwarded to other servers). Not repeated in the guild lists above.
+    try {
+        const body = commandsArray.filter(c => client.commands.get(c.name).global);
+        await rest.put(Routes.applicationCommands(process.env.CLIENT_ID), { body });
+        console.log(`✅ ${body.length} global command(s) registered.`);
+    } catch (error) {
+        console.error('❌ Could not register the global commands:', error.message);
     }
 
     // Live list of online lobbies (queries the game's master servers directly).
