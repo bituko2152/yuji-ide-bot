@@ -303,6 +303,7 @@ body.land { overflow: hidden; }
         <dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Start / end of the race</dd>
         <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Follow the car ahead / behind</dd>
         <dt><kbd>1</kbd>…<kbd>9</kbd>, <kbd>0</kbd></dt><dd>Follow the driver in P1…P9, P10</dd>
+        <dt><kbd>Shift</kbd> + <kbd>1</kbd>…<kbd>0</kbd></dt><dd>Follow the driver in P11…P20</dd>
         <dt><kbd>C</kbd></dt><dd>Free camera on / off</dd>
         <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / drag</dt><dd>Move the free camera</dd>
         <dt>Mouse wheel</dt><dd>Zoom in / out</dd>
@@ -1217,8 +1218,9 @@ function draw() {
 }
 let lastHud = 0, lastSpeed = 0, hudDirty = true, lastView = null;
 
-// Panels over the track (tower, driver card, minimap) fade to 15% while any car is
-// under them, and come back once it has left (a little further out, so they don't flicker).
+// Panels over the track (tower, driver card, minimap) fade to 15% while the followed car
+// is near them, and come back once it has moved away (a little further out, so they don't
+// flicker). Other cars, and the free camera, leave them as they are.
 const viewEl = document.querySelector('.view');
 const FADERS = [document.querySelector('.tower'), document.querySelector('.card'), mini];
 function fadeCovered(now, sx, sy) {
@@ -1228,14 +1230,10 @@ function fadeCovered(now, sx, sy) {
     const r = el.getBoundingClientRect();
     if (!r.width) { el.classList.remove('covered'); continue; }
     const L = r.left - vr.left, T = r.top - vr.top;
-    const m = CAR_LEN * zoom / 2 + (el.classList.contains('covered') ? 24 : 6);
-    let hit = false;
-    for (const c of cars) {
-      const p = now[c.id]; if (!p || (QUALI && c.id !== followId)) continue;
-      const X = sx(p.x), Y = sy(p.y);
-      if (X > L - m && X < L + r.width + m && Y > T - m && Y < T + r.height + m) { hit = true; break; }
-    }
-    el.classList.toggle('covered', hit);
+    const m = CAR_LEN * zoom / 2 + (el.classList.contains('covered') ? 70 : 40);
+    const p = !freeCam && now[followId];
+    const X = p ? sx(p.x) : 0, Y = p ? sy(p.y) : 0;
+    el.classList.toggle('covered', Boolean(p) && X > L - m && X < L + r.width + m && Y > T - m && Y < T + r.height + m);
   }
 }
 const htmlCache = {};
@@ -1327,10 +1325,17 @@ function pressGroup(groupId, step) {
 function order() { if (!lastOrder.length) draw(); return lastOrder; }
 
 document.addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = e.target.tagName;
   // Typing in a field (livery editor) shouldn't trigger shortcuts; the seek bar is fine.
   if ((tag === 'INPUT' && e.target.type !== 'range') || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  // Shift (or Ctrl, where the browser lets it through) + 1…9, 0: P11…P19, P20.
+  if ((e.shiftKey || e.ctrlKey || e.metaKey) && !e.altKey && /^Digit[0-9]$/.test(e.code)) {
+    const n = Number(e.code.slice(5));
+    follow(order()[(n === 0 ? 10 : n) + 9]);
+    e.preventDefault();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
 
   const k = e.key;
   let handled = true;

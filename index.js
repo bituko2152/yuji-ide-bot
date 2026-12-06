@@ -21,6 +21,7 @@ if (!fs.existsSync(path.join(__dirname, 'config.json'))) {
     process.exit(1);
 }
 const { readConfig } = require('./services/core/config');
+const { isShareComponent, handleShareComponent } = require('./services/replay/shareReplay');
 try {
     readConfig();
 } catch (err) {
@@ -251,6 +252,19 @@ client.once('clientReady', async () => {
 
 // Handle commands and buttons
 client.on('interactionCreate', async interaction => {
+
+    /*
+     * Handle "Share replay" (Apps menu): channel picker, search form, Send
+     */
+    if ((interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) && isShareComponent(interaction.customId)) {
+        await handleShareComponent(interaction).catch(error => {
+            console.error('❌ Error handling Share replay:', error);
+            const answer = { content: '❌ Something went wrong sharing the replay.', flags: MessageFlags.Ephemeral };
+            (interaction.replied || interaction.deferred ? interaction.followUp(answer) : interaction.reply(answer)).catch(() => { });
+        });
+
+        return;
+    }
 
     /*
      * Handle autocomplete (e.g. the team list of /attend)

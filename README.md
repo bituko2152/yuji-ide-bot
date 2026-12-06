@@ -25,6 +25,7 @@ which lets the bot read live races and host game lobbies itself, without running
 | | `/results listen`: joins a lobby *invisibly* and posts the qualifying and race classification as CSV, with a provisional one from the laps recorded if a race is cut short |
 | | **HTML race replays**: a self-contained page with a TV-style timing tower, onboard camera, minimap, weather and pit stops, and best-lap ordering with sector times for qualifying; laid out for touch on phones |
 | | **Open in browser**: a button on each replay (and *Apps → Open replay in browser* on any replay, forwards and other servers included) links to a [viewer page](docs/replay/) that plays it in the browser, iPhone included |
+| | **Share replay** (*Apps*, staff): posts an exact copy of a replay in the channels picked, in any server, with a working *Open in browser* button (Discord greys it out in a forward) |
 | | `/upload replay`: publishes a replay on the league website |
 | **Practice** | Daily practice lobbies **hosted by the bot itself**: track, laps and weather from the league calendar, then qualifying and races back to back |
 | **Race control** | `/incidents`: stewards get a list of possible incidents, tyre rule checks and connection gaps from a race replay |

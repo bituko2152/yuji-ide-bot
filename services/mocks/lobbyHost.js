@@ -71,6 +71,7 @@ const CLASSES = {
 };
 
 const SESSION_NAMES = { 2: 'Qualifying', 3: 'Racing' };
+const SILENT_MS = 30 * 1000; // no "still here" (*21, every 3 s) for this long: that game is gone
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const pts = v => v.toFixed(10);
 const t2 = v => (v == null ? null : v.toFixed(2));
@@ -286,6 +287,7 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
         toAll('*25', 1);
         if (s.n === 2) lastQuali = new Map(s.grid.map((p, i) => [p.id, s.cars.get(i + 1)?.best ?? null]).filter(([, t]) => t));
         session = null;
+        for (const p of players) if (p.lastSeen) p.lastSeen = Date.now(); // the clock restarts back in the lobby
         for (const d of [700, 3700, 8700]) timers.push(setTimeout(() => lastResults && lastResults(), d)); // the game resends them
         const took = s.startedAt ? ` after ${Math.round((Date.now() - s.startedAt) / 1000)} s` : '';
         log(`🏁 [Mocks] ${SESSION_NAMES[s.n]} over (${why})${took}: ${results.map((r, i) => `${i + 1}. ${r.name}`).join(', ') || 'no times'}`);
@@ -332,6 +334,26 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
 
     // ------------------------------------------------------------ incoming
 
+    function removePlayer(p) {
+        players.splice(players.indexOf(p), 1);
+        // Everybody of the session's grid gone: end it now (else it waits for the safety timeout).
+        if (session && !session.grid.some(g => byId(g.id))) endSession('everybody left');
+        sendRoster();
+        toAll('*28', 2, p.name);
+    }
+
+    // A game that crashed stays in the lobby: whoever stops sending *21 for a while is
+    // taken out, as if they had left. Only players seen sending it (in case a version
+    // doesn't), and only in the lobby: during a race the games stop sending it.
+    function dropSilent() {
+        if (session) return;
+        for (const p of [...players]) {
+            if (p.id === hostId || !p.lastSeen || Date.now() - p.lastSeen < SILENT_MS) continue;
+            log(`👻 [Mocks] ${p.name} stopped answering (game closed or crashed): taken out of the lobby.`);
+            removePlayer(p);
+        }
+    }
+
     function onMessage(f) {
         switch (f[0]) {
             case '1': { // join: *1|id|name|team|ping|...
@@ -349,14 +371,12 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
             }
             case '4': { // left
                 const p = byId(f[1]);
-                if (!p) return;
-                players.splice(players.indexOf(p), 1);
-                // Everybody of the session's grid gone: end it now (else it waits for the safety timeout).
-                if (session && !session.grid.some(g => byId(g.id))) endSession('everybody left');
-                sendRoster();
-                toAll('*28', 2, p.name);
+                if (p) removePlayer(p);
                 break;
             }
+            // Every game in the lobby sends *21|id every 3 s ("still here"). A game that
+            // crashed or lost its connection stops, and no *4 ever comes: see dropSilent.
+            case '21': { const p = byId(f[1]); if (p) p.lastSeen = Date.now(); break; }
             case '2': { const p = byId(f[1]); if (p) { p.num = Number(f[2]); sendRoster(); } break; }
             case '5': { const p = byId(f[2]); if (p) { p.racing = Number(f[3]); sendRoster(); } break; }
             case '3': { // *3|2|id: pressed Ready; mid-session they get the session and spectate it
@@ -454,6 +474,7 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
             let clock = 100000;
             timers.push(setInterval(() => { raw(['99', lobby, '0', '-1']); toOne(hostId, '*20', 1); }, 3000));
             timers.push(setInterval(() => { clock += 2000; toOne(hostId, '*17', clock); }, 2000));
+            timers.push(setInterval(() => { try { dropSilent(); } catch (err) { log(`⚠️ [Mocks] Silent check failed: ${err.message}`); } }, 5000));
             readyResolve(lobby);
             return;
         }
