@@ -29,6 +29,7 @@ const { INFRACTIONS, CHOICES, PPTS_TABLES, choice, penaltyFor, bansReached } = r
  *                         A private thread in the appeals channel with a new
  *                         vote; a steward closes it -> accepted (penalty changed)
  *                         or rejected, published in the decisions channel.
+ *                         OMRL decisions are final: no appeals.
  *
  * State in data/stewards.json.
  */
@@ -36,6 +37,8 @@ const { INFRACTIONS, CHOICES, PPTS_TABLES, choice, penaltyFor, bansReached } = r
 const storeFile = dataFile('stewards.json');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const APPEAL_MS = DAY_MS;
+const NO_APPEALS = ['OMRL']; // leagues whose decisions are final
+const appealable = r => r.result?.infraction !== 'NONE' && !NO_APPEALS.includes(r.base);
 const REPORT_WINDOW_MS = 48 * 60 * 60 * 1000; // reports close 48 h after /start-deadline (once the footage is out)
 const ID = 'stw:';
 
@@ -444,7 +447,7 @@ async function publish(interaction) {
     const appeal = new ActionRowBuilder().addComponents(new ButtonBuilder()
         .setCustomId(`${ID}appeal:${id}`).setLabel('Appeal (24 h)').setStyle(ButtonStyle.Secondary));
     const sent = await postDecision(interaction.client, readAll().reports[id], r.result, `🚓 Stewards decision · Report #${id}`, before,
-        r.result.infraction === 'NONE' ? [] : [appeal]);
+        appealable(r) ? [appeal] : []);
     update(id, x => { x.decision = { channelId: sent.channelId, messageId: sent.id }; });
     await interaction.message.edit({ components: [] }).catch(() => { });
     console.log(`🚓 [Stewards] Report #${id} published by ${interaction.user.tag}: ${r.result.infraction}.`);
@@ -465,7 +468,7 @@ async function appealRights(guild, member, r) {
 async function appeal(interaction) {
     const [, , id] = interaction.customId.split(':');
     const r = readAll().reports[id];
-    if (!r?.publishedAt) return interaction.reply(ephemeral('⚠️ This decision can\'t be appealed.'));
+    if (!r?.publishedAt || !appealable(r)) return interaction.reply(ephemeral('⚠️ This decision can\'t be appealed.'));
     if (r.appeal) return interaction.reply(ephemeral('⚠️ This decision was already appealed.'));
     if (Date.now() - r.publishedAt > APPEAL_MS) return interaction.reply(ephemeral('❌ Appeals close 24 h after the decision.'));
     const rights = await appealRights(interaction.guild, interaction.member, r);

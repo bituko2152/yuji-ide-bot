@@ -209,6 +209,24 @@ async function renderContractCard(card) {
 const media = path => `${process.env.SUPABASE_URL.replace(/\/+$/, '')}/storage/v1/object/public/media/${path}`;
 
 /**
+ * The Supabase team behind a config short name ("KMP"), or null. A short name can
+ * belong to two teams over the years: the one in that season's lineup wins.
+ */
+async function findTeam(short, seasonId) {
+    const lineup = new Set((await select('lineups', 'team_id', { season_id: `eq.${seasonId}` })).map(l => l.team_id));
+    const cols = 'id,name,short_name,logo_url,color';
+    let rows = await select('teams', cols, { short_name: `eq.${short}` });
+    if (!rows.length) { // A team known by another short name, under that name (config "ASN" is teams "RSR").
+        const aliases = await select('team_aliases', 'alias,team_id', { short_name: `eq.${short}` });
+        if (aliases.length) {
+            rows = await select('teams', cols, { id: `in.(${[...new Set(aliases.map(x => x.team_id))].join(',')})` });
+            rows = rows.map(t => ({ ...t, name: aliases.find(x => x.team_id === t.id)?.alias || t.name }));
+        }
+    }
+    return rows.find(t => lineup.has(t.id)) || rows.find(t => t.logo_url) || rows[0] || null;
+}
+
+/**
  * What the card and its message need, from Supabase: { card, teamName, fromName }.
  * teamShort / fromShort are the short names in config team_roles ("KMP").
  */
@@ -217,19 +235,7 @@ async function contractData({ discordId, league, teamShort, fromShort, seat, fal
     const seasons = await select('seasons', 'id,number,division', { league_id: `eq.${lg.id}`, order: 'number.desc,division.desc.nullslast', limit: 1 });
     const season = seasons[0];
 
-    // A short name can belong to two teams over the years: the one in this season's lineup, if any.
-    const lineup = new Set((await select('lineups', 'team_id', { season_id: `eq.${season.id}` })).map(l => l.team_id));
-    const teamFor = async short => {
-        let rows = await select('teams', 'id,name,logo_url,color', { short_name: `eq.${short}` });
-        if (!rows.length) { // A team known by another short name, under that name (config "ASN" is teams "RSR").
-            const aliases = await select('team_aliases', 'alias,team_id', { short_name: `eq.${short}` });
-            if (aliases.length) {
-                rows = await select('teams', 'id,name,logo_url,color', { id: `in.(${[...new Set(aliases.map(x => x.team_id))].join(',')})` });
-                rows = rows.map(t => ({ ...t, name: aliases.find(x => x.team_id === t.id)?.alias || t.name }));
-            }
-        }
-        return rows.find(t => lineup.has(t.id)) || rows.find(t => t.logo_url) || rows[0] || null;
-    };
+    const teamFor = short => findTeam(short, season.id);
     const team = await teamFor(teamShort);
     const from = fromShort ? await teamFor(fromShort) : null;
 
@@ -262,4 +268,8 @@ async function contractData({ discordId, league, teamShort, fromShort, seat, fal
     };
 }
 
-module.exports = { renderContractCard, contractData };
+module.exports = {
+    renderContractCard, contractData, findTeam,
+    // Shared with the livery card, so both look like one family.
+    draw: { W, NOTCH, FONT, loadFonts, image, shade, brightness, fit, contain }
+};

@@ -6,6 +6,7 @@
  *   select('drivers', 'id,name', { name: 'eq.Bob' })   -> rows
  *   insert('results', [ {...}, {...} ])                -> inserted rows
  *   remove('races', { id: 'eq.12' })
+ *   uploadFile('media', 'liveries/UL/S26/x.png', buffer, 'image/png') -> public URL
  */
 
 function config() {
@@ -50,4 +51,19 @@ const remove = (table, filters) =>
 const update = (table, filters, values) =>
     request('PATCH', table, { params: filters, body: values });
 
-module.exports = { select, insert, remove, update };
+// Public URL of a file in a public Storage bucket.
+const publicUrl = (bucket, path) => `${config().url}/storage/v1/object/public/${bucket}/${path}`;
+
+// Puts a file in Storage (the same path again replaces it). Returns its public URL.
+async function uploadFile(bucket, path, data, contentType) {
+    const { url, key } = config();
+    const res = await fetch(`${url}/storage/v1/object/${bucket}/${path}`, {
+        method: 'POST',
+        headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': contentType, 'x-upsert': 'true' },
+        body: data
+    });
+    if (!res.ok) throw new Error(`Supabase upload ${path}: ${res.status} ${(await res.text()).slice(0, 200)}`);
+    return publicUrl(bucket, path);
+}
+
+module.exports = { select, insert, remove, update, uploadFile, publicUrl };
