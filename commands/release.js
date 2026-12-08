@@ -8,7 +8,8 @@ const { teamColor } = require('../services/core/teamColors');
  * /release driver:@x  -> a team owner ends that driver's contract; the driver
  *                        has to agree with a button.
  * Either way, at once: the team role (and seat role) goes, the seat is freed
- * in the lineup and it's announced here.
+ * in the lineup and it's announced here. A team owner / principal who also
+ * drives only stops driving: they keep the team role.
  */
 
 const leagueOf = (config, channelId) => Object.entries(config.league_channels || {}).find(([, id]) => id === channelId)?.[0];
@@ -16,21 +17,40 @@ const teamsIn = (config, member, cat) => Object.entries(config.team_roles)
     .filter(([roleId, t]) => t.league === cat && member.roles.cache.has(roleId))
     .map(([roleId, t]) => ({ roleId, ...t }));
 
+const seatRolesOf = (config, member, cat) => Object.values(config.seat_roles?.[cat] || {}).filter(id => id && member.roles.cache.has(id));
+
+// Whether they run that team (owner / principal), so they keep its role when they stop driving.
+// The grid decides when it knows them; without one (mobile leagues): the league manager role,
+// with that team as their only team role in the league.
+function runsIt(config, member, cat, team) {
+    const staff = lineups.staffTeams(cat, member.id);
+    if (staff.includes(team.roleId)) return true;
+    if (staff.length || lineups.seatTeam(cat, member.id)) return false;
+    const manager = config.league_manager_roles?.[cat];
+    return Boolean(manager && member.roles.cache.has(manager) && teamsIn(config, member, cat).length === 1);
+}
+
+// Whether they drive for that team: a seat in the grid, or a seat role (mobile leagues).
+const drivesFor = (config, member, cat, team) => lineups.seatTeam(cat, member.id) === team.roleId || seatRolesOf(config, member, cat).length > 0;
+
 async function release(guild, channel, cat, team, member, endedBy) {
     const config = readConfig();
-    const seatRoles = Object.values(config.seat_roles?.[cat] || {}).filter(id => id && member.roles.cache.has(id));
-    await member.roles.remove([team.roleId, ...seatRoles]);
+    const seatRoles = seatRolesOf(config, member, cat);
+    const owner = runsIt(config, member, cat, team); // before the seat is freed
+    await member.roles.remove(owner ? seatRoles : [team.roleId, ...seatRoles]);
     await lineups.releaseDriver(guild.client, cat, member.id).catch(err => console.error('❌ [Lineups] Release not shown:', err.message));
     const embed = new EmbedBuilder()
         .setColor(teamColor(team) || '#95a5a6')
-        .setTitle('👋 Contract ended')
+        .setTitle(owner ? '👋 Driver contract ended' : '👋 Contract ended')
         .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
-        .setDescription(endedBy
-            ? `${member} and **${team.name}** (${cat}) have ended their contract by mutual agreement with ${endedBy}. The team role has been removed.`
-            : `${member} has left **${team.name}** (${cat}). The team role has been removed.`)
+        .setDescription(owner
+            ? `${member} no longer drives for **${team.name}** (${cat})${endedBy ? `, by mutual agreement with ${endedBy}` : ''}. They stay in the team as its owner.`
+            : endedBy
+                ? `${member} and **${team.name}** (${cat}) have ended their contract by mutual agreement with ${endedBy}. The team role has been removed.`
+                : `${member} has left **${team.name}** (${cat}). The team role has been removed.`)
         .setTimestamp();
     await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(() => { });
-    console.log(`👋 [Contracts] ${member.user.tag} left ${team.name} (${cat})${endedBy ? ', agreed with the team owner' : ''}.`);
+    console.log(`👋 [Contracts] ${member.user.tag} ${owner ? 'stopped driving for' : 'left'} ${team.name} (${cat})${endedBy ? ', agreed with the team owner' : ''}${owner ? ', still its owner' : ''}.`);
 }
 
 // release_<accept|decline>_<teamRoleId>_<driverId>_<ownerId>
@@ -77,7 +97,11 @@ module.exports = {
             const [team, other] = mine;
             if (!team) return interaction.reply({ content: `❌ You aren't in any **${cat}** team.`, flags: MessageFlags.Ephemeral });
             if (other) return interaction.reply({ content: '⚠️ You have several team roles in this league: ask an admin.', flags: MessageFlags.Ephemeral });
-            await interaction.reply({ content: `✅ You have left **${team.name}**.`, flags: MessageFlags.Ephemeral });
+            const owner = runsIt(config, interaction.member, cat, team);
+            if (owner && !drivesFor(config, interaction.member, cat, team)) {
+                return interaction.reply({ content: `⚠️ You run **${team.name}** but don't drive for it: there's no driver contract to end.`, flags: MessageFlags.Ephemeral });
+            }
+            await interaction.reply({ content: owner ? `✅ You no longer drive for **${team.name}**; you stay its owner.` : `✅ You have left **${team.name}**.`, flags: MessageFlags.Ephemeral });
             return release(interaction.guild, interaction.channel, cat, team, interaction.member, null);
         }
 
@@ -91,6 +115,9 @@ module.exports = {
         const driver = await interaction.guild.members.fetch(target.id).catch(() => null);
         if (!driver?.roles.cache.has(team.roleId)) {
             return interaction.reply({ content: `❌ ${target} isn't in **${team.name}**.`, flags: MessageFlags.Ephemeral });
+        }
+        if (runsIt(config, driver, cat, team) && !drivesFor(config, driver, cat, team)) {
+            return interaction.reply({ content: `❌ ${target} runs **${team.name}** and doesn't drive for it: there's no driver contract to end.`, flags: MessageFlags.Ephemeral });
         }
         const embed = new EmbedBuilder()
             .setColor(teamColor(team) || '#e67e22')

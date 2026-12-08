@@ -56,7 +56,7 @@
   "leagues": {
     "UL": {
       "report": true,
-      "channels": { "contracts": "000000000000000000", "lineup": "000000000000000000", "starters": "000000000000000000", "schedule": "000000000000000000" },
+      "channels": { "contracts": "000000000000000000", "lineup": "000000000000000000", "starters": "000000000000000000", "schedule": "000000000000000000", "media": "000000000000000000" },
       "roles": { "manager": "000000000000000000", "driver": "000000000000000000" },
       "calendar": { "closes": "17:50", "first_season": 26, "format": "10", "independent_slots": 6 },
       "teams": {
@@ -73,7 +73,7 @@
     },
     "CL": {
       "report": true,
-      "channels": { "contracts": "000000000000000000", "lineup": "000000000000000000", "starters": "000000000000000000", "schedule": "000000000000000000" },
+      "channels": { "contracts": "000000000000000000", "lineup": "000000000000000000", "starters": "000000000000000000", "schedule": "000000000000000000", "media": "000000000000000000" },
       "roles": { "manager": "000000000000000000", "driver": "000000000000000000" },
       "calendar": { "closes": "16:10", "first_season": 23, "format": "10", "independent_slots": 6 },
       "teams": {
@@ -89,7 +89,7 @@
     },
     "JL": {
       "report": true,
-      "channels": { "contracts": "000000000000000000", "lineup": "000000000000000000", "starters": "000000000000000000", "schedule": "000000000000000000" },
+      "channels": { "contracts": "000000000000000000", "lineup": "000000000000000000", "starters": "000000000000000000", "schedule": "000000000000000000", "media": "000000000000000000" },
       "roles": { "manager": "000000000000000000", "driver": "000000000000000000" },
       "calendar": { "closes": "15:15", "first_season": 23, "format": "AB", "independent_slots": 6 },
       "teams": {

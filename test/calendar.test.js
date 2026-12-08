@@ -47,4 +47,8 @@ test('lineup seasons change the Monday after the last race', () => {
     assert.equal(currentSeason('UL', config, at('2026-11-07T12:00Z')).title, 'UL Season 26 - Autumn 2026');
     assert.equal(currentSeason('UL', config, at('2026-12-21T12:00Z')).title, 'UL Season 27 - Winter 2027');
     assert.equal(currentSeason('JL', config, at('2026-11-07T12:00Z')).title, 'JL Season 23B - Late Autumn 2026');
+    // When it changed: Monday 01:00 UTC in winter.
+    assert.equal(currentSeason('UL', config, at('2026-12-21T12:00Z')).since, at('2026-12-14T01:00Z'));
+    assert.equal(currentSeason('UL', config, at('2027-02-10T12:00Z')).since, at('2026-12-14T01:00Z'));
+    assert.equal(currentSeason('JL', config, at('2026-12-01T12:00Z')).since, at('2026-11-02T01:00Z'));
 });

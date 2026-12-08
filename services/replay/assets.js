@@ -16,8 +16,8 @@ const { extractSprites, extractSounds } = require('./gamemaker');
  *
  *   Track (Workshop id)    -> Workshop item files: track.png, minimap.png
  *   Track (official name)  -> game depot: assets/tracks/<name>/track.png, minimap.png, track_info.data
- *   Track "original/<name>" -> game depot: assets/tracks_original/<name>/<name>_left.png + _right.png
- *                             (joined side by side), <name>_minimap.png: the old "Road Course FA" tracks,
+ *   Track "original/<name>" -> game depot: assets/tracks_original/<name>/<name>_left.png, _right.png,
+ *                             _3.png ... _6.png (pieces, see joinPieces), <name>_minimap.png: the old "Road Course FA" tracks,
  *                             which share names with tracks/ (original/italy = Monza, italy = Circus Maximus)
  *   Class (Workshop id)    -> Workshop item files: car_1.png ... car_10.png
  *   Class (official name)  -> game depot: assets/cars/<name>/car_1.png ... (if the class has a folder)
@@ -174,6 +174,27 @@ async function officialTracks() {
     return [...names].sort();
 }
 
+// The old tracks come cut in pieces of up to 2048 px. Most have left + right, the small
+// ones only left, and the big ones (france = Le Mans, germany_classic...) up to six:
+//   left | right | 5
+//   3    | 4     | 6
+const PIECES = ['left', 'right', '3', '4', '5', '6'];
+
+/** One PNG from a track's pieces: { left, right, 3, 4, 5, 6 } -> PNG buffers (only left is a must). */
+async function joinPieces(buffers) {
+    const p = {};
+    for (const k of PIECES) if (buffers[k]) p[k] = await loadImage(buffers[k]);
+    // karting_qatar still has the bottom pieces of an older drawing, of another width: not part of it.
+    if (p[3]?.width !== p.left.width || p[4]?.width !== p.right?.width) for (const k of ['3', '4', '6']) delete p[k];
+    const x1 = p.left.width, x2 = x1 + (p.right?.width || 0), y1 = p.left.height;
+    const at = { left: [0, 0], right: [x1, 0], 3: [0, y1], 4: [x1, y1], 5: [x2, 0], 6: [x2, y1] };
+    const used = PIECES.filter(k => p[k]);
+    const c = createCanvas(Math.max(...used.map(k => at[k][0] + p[k].width)), Math.max(...used.map(k => at[k][1] + p[k].height)));
+    const g = c.getContext('2d');
+    for (const k of used) g.drawImage(p[k], ...at[k]);
+    return c.encode('png');
+}
+
 // Files of a track under the names used here (track.png, minimap.png, ...).
 async function trackFiles(track) {
     if (/^\d+$/.test(track)) return listFiles(track);
@@ -183,12 +204,11 @@ async function trackFiles(track) {
     const { files } = await listFiles(`tracks_original/${n}`);
     const out = {};
     if (files[`${n}_minimap.png`]) out['minimap.png'] = files[`${n}_minimap.png`];
-    if (files[`${n}_left.png`] && files[`${n}_right.png`]) {
+    if (files[`${n}_left.png`]) {
         out['track.png'] = async () => {
-            const [l, r] = await Promise.all([files[`${n}_left.png`](), files[`${n}_right.png`]()].map(p => p.then(loadImage)));
-            const c = createCanvas(l.width + r.width, Math.max(l.height, r.height)), g = c.getContext('2d');
-            g.drawImage(l, 0, 0); g.drawImage(r, l.width, 0);
-            return c.encode('png');
+            const buffers = {};
+            for (const k of PIECES) if (files[`${n}_${k}.png`]) buffers[k] = await files[`${n}_${k}.png`]();
+            return joinPieces(buffers);
         };
     }
     return { title: n.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase()), files: out };
@@ -228,7 +248,9 @@ async function getTrack(track) {
     const metaFile = path.join(dir, 'meta.json');
     const trackFile = path.join(dir, 'track.png');
     const cached = readJson(metaFile);
-    if (cached && fs.existsSync(trackFile)) return { ...cached, trackFile, miniFile: cached.miniW ? path.join(dir, 'minimap.png') : null };
+    // Old tracks cached before all their pieces were joined: fetched again.
+    const whole = !/^original\//.test(track) || cached?.joined;
+    if (cached && whole && fs.existsSync(trackFile)) return { ...cached, trackFile, miniFile: cached.miniW ? path.join(dir, 'minimap.png') : null };
 
     const { title, files } = await trackFiles(track);
     if (!files['track.png']) throw new Error(`No track.png for track "${track}"`);
@@ -251,7 +273,7 @@ async function getTrack(track) {
     const info = files['track_info.data'] ? await files['track_info.data']() : null;
     const name = title || nameFromInfo(info) || String(track).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 
-    const meta = { name, worldW, worldH, miniW, miniH };
+    const meta = { name, worldW, worldH, miniW, miniH, ...(/^original\//.test(track) ? { joined: true } : {}) };
     fs.writeFileSync(metaFile, JSON.stringify(meta));
     return { ...meta, trackFile, miniFile: miniW ? path.join(dir, 'minimap.png') : null };
 }
@@ -486,4 +508,4 @@ async function getSounds(carClass) {
     };
 }
 
-module.exports = { getTrack, getMinimap, getCarClass, getSounds, officialTracks, originalTracks };
+module.exports = { joinPieces, getTrack, getMinimap, getCarClass, getSounds, officialTracks, originalTracks };

@@ -62,7 +62,44 @@ async function fitMinimap(miniFile, track, pts) {
                 const hits = hitsAt(s, ox, oy);
                 if (hits > best.hits + margin) best = { s, ox, oy, hits };
             }
+    if (best.hits < pts.length * 0.9) {
+        const cropped = fitCropped(on, img.width, img.height, pts);
+        if (cropped && cropped.hits > best.hits + margin) best = cropped;
+    }
     return { s: best.s, ox: best.ox, oy: best.oy, w: img.width, h: img.height };
+}
+
+// Some old tracks (Le Mans) have the minimap cropped around the track instead of
+// the whole world: the box the cars drove in is laid over the box of the drawing,
+// then adjusted, keeping the dots as centred on the line as possible.
+function fitCropped(on, w, h, pts) {
+    const box = (xs, ys) => {
+        xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+        const at = (v, q) => v[Math.round((v.length - 1) * q)];
+        return { x0: at(xs, 0.002), x1: at(xs, 0.998), y0: at(ys, 0.002), y1: at(ys, 0.998) }; // without the odd car far off the track
+    };
+    const dx = [], dy = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (on(x, y)) { dx.push(x); dy.push(y); }
+    if (!dx.length || !pts.length) return null;
+    const d = box(dx, dy), c = box(pts.map(q => q[0]), pts.map(q => q[1]));
+    const s0 = (d.x1 - d.x0) / (c.x1 - c.x0 || 1);
+    let best = null;
+    for (let k = 0.92; k <= 1.04; k += 0.004) {
+        const s = s0 * k;
+        const cx = Math.round((d.x0 + d.x1) / 2 - (c.x0 + c.x1) / 2 * s), cy = Math.round((d.y0 + d.y1) / 2 - (c.y0 + c.y1) / 2 * s);
+        for (let ox = cx - 6; ox <= cx + 6; ox++) for (let oy = cy - 6; oy <= cy + 6; oy++) {
+            let hits = 0, near = 0;
+            for (const [px, py] of pts) {
+                const x = Math.round(px * s + ox), y = Math.round(py * s + oy);
+                if (!on(x, y)) continue;
+                hits++;
+                near += on(x - 2, y) + on(x + 2, y) + on(x, y - 2) + on(x, y + 2);
+            }
+            const score = hits * 4 + near;
+            if (!best || score > best.score) best = { s, ox, oy, hits, score };
+        }
+    }
+    return best;
 }
 
 // Share of the driven points that land on the drawing of a minimap. The
@@ -150,6 +187,9 @@ async function identifyTrack(data, pts) {
 async function renderReplay(data, { lobbyName } = {}) {
     data = { ...data, track: await identifyTrack(data, drivenPoints(data)) };
     const track = await getTrack(data.track);
+    const driven = drivenPoints(data);
+    const outside = driven.filter(([x, y]) => x < 0 || y < 0 || x > track.worldW || y > track.worldH).length / (driven.length || 1);
+    if (outside > 0.02) console.warn(`⚠️ [Replay] Track "${data.track}": ${Math.round(outside * 100)}% of the race is outside its image (${track.worldW}×${track.worldH}), part of the track is missing.`);
     const { cars: carImgs, builtIn, carLen } = await getCarClass(data.carClass);
     // The game's engine and start sounds; without them the page synthesizes its own.
     const sounds = await getSounds(data.carClass).catch(err => { console.warn('⚠️ [Replay] Sounds:', err.message); return null; });
@@ -160,7 +200,7 @@ async function renderReplay(data, { lobbyName } = {}) {
 
     let mini;
     if (track.miniFile) {
-        mini = await fitMinimap(track.miniFile, track, drivenPoints(data));
+        mini = await fitMinimap(track.miniFile, track, driven);
         // Some minimaps are as big as the world (5250 x 2000) but shown at
         // most ~280 px wide: embedded at MINI_WIDTH, as webp (keeps transparency).
         const img = await loadImage(fs.readFileSync(track.miniFile));

@@ -5,6 +5,7 @@ const {
 } = require('discord.js');
 const { readConfig } = require('../core/config');
 const { getWindow, WEEK_MS } = require('../starters/starterCalendar');
+const { allMembers } = require('../core/members');
 const { INFRACTIONS, CHOICES, PPTS_TABLES, choice, penaltyFor, bansReached } = require('./rulebook');
 
 /*
@@ -29,6 +30,7 @@ const { INFRACTIONS, CHOICES, PPTS_TABLES, choice, penaltyFor, bansReached } = r
  *                         A private thread in the appeals channel with a new
  *                         vote; a steward closes it -> accepted (penalty changed)
  *                         or rejected, published in the decisions channel.
+ *                         OMRL decisions are final: no appeals.
  *
  * State in data/stewards.json.
  */
@@ -36,6 +38,8 @@ const { INFRACTIONS, CHOICES, PPTS_TABLES, choice, penaltyFor, bansReached } = r
 const storeFile = dataFile('stewards.json');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const APPEAL_MS = DAY_MS;
+const NO_APPEALS = ['OMRL']; // leagues whose decisions are final
+const appealable = r => r.result?.infraction !== 'NONE' && !NO_APPEALS.includes(r.base);
 const REPORT_WINDOW_MS = 48 * 60 * 60 * 1000; // reports close 48 h after /start-deadline (once the footage is out)
 const ID = 'stw:';
 
@@ -444,7 +448,7 @@ async function publish(interaction) {
     const appeal = new ActionRowBuilder().addComponents(new ButtonBuilder()
         .setCustomId(`${ID}appeal:${id}`).setLabel('Appeal (24 h)').setStyle(ButtonStyle.Secondary));
     const sent = await postDecision(interaction.client, readAll().reports[id], r.result, `🚓 Stewards decision · Report #${id}`, before,
-        r.result.infraction === 'NONE' ? [] : [appeal]);
+        appealable(r) ? [appeal] : []);
     update(id, x => { x.decision = { channelId: sent.channelId, messageId: sent.id }; });
     await interaction.message.edit({ components: [] }).catch(() => { });
     console.log(`🚓 [Stewards] Report #${id} published by ${interaction.user.tag}: ${r.result.infraction}.`);
@@ -462,10 +466,13 @@ async function appealRights(guild, member, r) {
     return { allowed: runsTeam(member, team[0], r.base, config.league_manager_roles?.[r.base]), key: `team:${team[0]}`, limit: 2, who: `the ${team[1].name} Team Owner / Principal`, teamRole: team[0] };
 }
 
+// Everyone with a steward role.
+const stewardIds = async guild => [...(await allMembers(guild)).filter(m => isSteward(m)).keys()];
+
 async function appeal(interaction) {
     const [, , id] = interaction.customId.split(':');
     const r = readAll().reports[id];
-    if (!r?.publishedAt) return interaction.reply(ephemeral('⚠️ This decision can\'t be appealed.'));
+    if (!r?.publishedAt || !appealable(r)) return interaction.reply(ephemeral('⚠️ This decision can\'t be appealed.'));
     if (r.appeal) return interaction.reply(ephemeral('⚠️ This decision was already appealed.'));
     if (Date.now() - r.publishedAt > APPEAL_MS) return interaction.reply(ephemeral('❌ Appeals close 24 h after the decision.'));
     const rights = await appealRights(interaction.guild, interaction.member, r);
@@ -488,9 +495,13 @@ async function appeal(interaction) {
     writeAll(all);
 
     // Who's in: the appellant, both drivers and the stewards.
-    const members = await interaction.guild.members.fetch().catch(() => null);
-    const stewards = members ? [...members.filter(m => isSteward(m)).keys()] : [];
-    for (const uid of new Set([interaction.user.id, r.culpritId, r.reporterId, ...stewards])) await thread.members.add(uid).catch(() => { });
+    const stewards = await stewardIds(interaction.guild).catch(err => {
+        console.error(`⚠️ [Stewards] Appeal #${id}: could not list the stewards: ${err.message}`);
+        return [];
+    });
+    for (const uid of new Set([interaction.user.id, r.culpritId, r.reporterId, ...stewards])) {
+        await thread.members.add(uid).catch(err => console.error(`⚠️ [Stewards] Appeal #${id}: could not add ${uid}: ${err.message}`));
+    }
 
     const updated = readAll().reports[id];
     await thread.send({ content: `⚖️ <@${interaction.user.id}> appealed the decision on report #${id} (${left} appeal${left === 1 ? '' : 's'} left this season; only a lost one uses it up). Explain here why it should change; stewards vote below and one of them closes it.`, allowedMentions: { users: [interaction.user.id] } });

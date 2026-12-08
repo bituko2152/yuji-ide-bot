@@ -2,7 +2,11 @@ const { dataFile, readJson, writeJson } = require('../core/jsonStore');
 const { readConfig } = require('../core/config');
 const { TextDisplayBuilder, MessageFlags } = require('discord.js');
 const { select } = require('../core/supabase');
-const { mondayUtc, weekStartAt, WEEK_MS } = require('../starters/starterCalendar');
+const { allMembers } = require('../core/members');
+const { getWindow, mondayUtc, weekStartAt, WEEK_MS } = require('../starters/starterCalendar');
+const { europe } = require('../core/europeTime');
+const { webTeamStandings } = require('./webStandings');
+const contractStore = require('../contracts/contractStore');
 
 /*
  * The current grid of each PC league, as one message per season in the
@@ -22,10 +26,17 @@ const { mondayUtc, weekStartAt, WEEK_MS } = require('../starters/starterCalendar
  * ordered by last season's constructors' standings (new teams last). "Edit message" on it changes the stored grid,
  * so a person can fix anything. The Monday after a season's last race (JL:
  * after A and after B) a new message is posted, seats are emptied and drivers
- * lose the team role (owners and principals keep it).
+ * lose the team role (owners and principals keep it). Contracts that came into
+ * force after that Monday are the new season's: they stay. Until the first race,
+ * the teams are reordered if last season's standings change on the website.
+ *
+ * The mobile leagues have no grid: that Monday their drivers lose the team and
+ * seat roles, and team owners only the seat role (data/seasons.json). Anyone in
+ * a team without a seat role stays.
  */
 
 const storeFile = dataFile('lineups.json');
+const seasonsFile = dataFile('seasons.json'); // mobile leagues: { UMRL: 'S10' }
 const VACANT = '[VACANT]';
 const WHITE_FLAG = '🏳️';
 const MAIN_SEATS = 2;
@@ -48,7 +59,7 @@ const SEASONS = ['Winter', 'Winter', 'Spring', 'Spring', 'Spring', 'Summer', 'Su
 
 /**
  * The season whose grid is current at `now`: it starts the Monday after the
- * previous season's last race. { key: 'S26' | 'S23A', title }.
+ * previous season's last race (`since`, in ms). { key: 'S26' | 'S23A', title, since }.
  */
 function currentSeason(cat, config, now = Date.now()) {
     const s = config.starters;
@@ -57,16 +68,19 @@ function currentSeason(cat, config, now = Date.now()) {
     let cycle = Math.floor(idx / 13);
     const pos = ((idx % 13) + 13) % 13;
     const halves = s.format[cat] === 'AB';
+    const short = s.format[cat] === '5'; // EMRL: every half is a season of its own
+    const second = pos >= 5 && pos < 11;
+    const sinceWeek = idx - (pos >= 11 ? pos - 11 : second && (halves || short) ? pos - 5 : pos + 2);
     let half = null;
     if (pos >= 11) cycle++; // after the last race: next season
-    if (halves) half = pos >= 5 && pos < 11 ? 'B' : 'A';
-    const number = s.first_season[cat] + cycle;
+    if (halves) half = second ? 'B' : 'A';
+    const number = s.first_season[cat] + (short ? cycle * 2 + (second ? 1 : 0) : cycle);
     const start = new Date(first + (cycle * 13 + (half === 'B' ? 6 : 0)) * WEEK_MS);
     const season = SEASONS[start.getUTCMonth()];
     const year = start.getUTCFullYear() + (start.getUTCMonth() === 11 ? 1 : 0);
     const label = half ? `${half === 'A' ? 'Early' : 'Late'} ${season}` : season;
     const key = `S${number}${half || ''}`;
-    return { key, title: `${cat} Season ${number}${half || ''} - ${label} ${year}` };
+    return { key, title: `${cat} Season ${number}${half || ''} - ${label} ${year}`, since: europe(first + sinceWeek * WEEK_MS) };
 }
 
 // ---------------------------------------------------------------- text <-> grid
@@ -176,28 +190,31 @@ async function channelOf(client, cat) {
 }
 
 /**
- * The order of the teams: last season's constructors' standings in that
- * league (JL: the previous half), teams that weren't in it at the end.
- * Returns team role ids.
+ * The order of the teams: last season's constructors' standings on the website
+ * (JL: the previous half), teams that weren't in it at the end. Returns team
+ * role ids, or null if there are none or they can't be loaded.
  */
 async function teamOrder(cat, seasonKey) {
-    const config = readConfig();
     const [, n, half] = seasonKey.match(/^S(\d+)([AB])?$/);
-    const prev = half === 'B' ? { number: +n, division: 'A' } : { number: +n - 1, division: half ? 'B' : null };
-    const filters = { league: `eq.${cat}`, number: `eq.${prev.number}`, order: 'standing.asc' };
-    if (prev.division) filters.division = `eq.${prev.division}`;
-    const [rows, aliases] = await Promise.all([
-        select('v_team_standings', 'team_id,short_name,standing', filters),
+    const prev = half === 'B' ? `S${n}A` : `S${n - 1}${half ? 'B' : ''}`;
+    const loaded = await Promise.all([
+        webTeamStandings(cat, prev),
         select('team_aliases', 'team_id,short_name', { short_name: 'not.is.null' })
     ]).catch(err => {
-        console.error(`❌ [Lineups] ${cat}: standings not loaded (${err.message}).`);
-        return [[], []];
+        console.error(`❌ [Lineups] ${cat}: ${prev} standings not loaded (${err.message}).`);
+        return null;
     });
+    if (!loaded?.[0].length) return null;
+    const [standings, aliases] = loaded;
+    // A team can have another code in the standings (ASN / RSR): same team_id.
+    const idsOf = name => aliases.filter(a => a.short_name === name).map(a => a.team_id);
     const rank = name => {
-        const i = rows.findIndex(r => r.short_name === name || aliases.some(a => a.short_name === name && a.team_id === r.team_id));
+        const ids = idsOf(name);
+        const exact = standings.indexOf(name);
+        const i = exact >= 0 ? exact : standings.findIndex(s => idsOf(s).some(id => ids.includes(id)));
         return i < 0 ? Infinity : i;
     };
-    const teams = Object.entries(config.team_roles).filter(([, t]) => t.league === cat);
+    const teams = Object.entries(readConfig().team_roles).filter(([, t]) => t.league === cat);
     return teams.map(([roleId, t], i) => ({ roleId, rank: rank(t.name), i }))
         .sort((a, b) => a.rank - b.rank || a.i - b.i)
         .map(t => t.roleId);
@@ -240,13 +257,17 @@ function logChanges(cat, before, after, why) {
 const staffElsewhere = (lineup, team, id) => lineup.teams.some(t => t !== team && [...t.owners, ...t.principals].some(p => p.id === id));
 
 // Owners also from roles: holds the team role and the league manager role.
-async function syncOwners(client, cat, lineup) {
+// `known`: the server's members, if already loaded.
+async function syncOwners(client, cat, lineup, known = null) {
     syncTeams(cat, lineup);
     const config = readConfig();
     const managerRole = config.league_manager_roles?.[cat];
     const channel = await channelOf(client, cat);
     if (!channel || !managerRole) return;
-    const members = await channel.guild.members.fetch().catch(() => null);
+    const members = known || await allMembers(channel.guild).catch(err => {
+        console.error(`❌ [Lineups] ${cat}: members not loaded, owners left as they were:`, err.message);
+        return null;
+    });
     if (!members) return;
     for (const team of lineup.teams) {
         const holders = members.filter(m => m.roles.cache.has(team.roleId));
@@ -404,39 +425,103 @@ async function startLineup(client, cat) {
     const channel = await channelOf(client, cat);
     if (!channel) return console.warn(`⚠️ [Lineups] ${cat}: lineup channel not found.`);
     const season = currentSeason(cat, readConfig());
-    const lineup = { season: season.key, title: season.title, teams: [], order: await teamOrder(cat, season.key), messageId: null };
+    const lineup = { season: season.key, title: season.title, teams: [], order: await teamOrder(cat, season.key) || [], messageId: null };
     writeAll({ ...readAll(), [cat]: lineup });
     await syncOwners(client, cat, lineup);
     await postMessage(channel, cat, lineup, await renderLineup(lineup));
     console.log(`✅ [Lineups] ${cat}: new grid posted for ${season.title}.`);
 }
 
+// Drivers whose contract came into force once the season had changed: they stay.
+const signedSince = (cat, since) => new Set(Object.values(contractStore.allContracts())
+    .filter(c => c.categoria === cat && c.granted && c.grantAt >= since).map(c => c.toUserId));
+
 async function newSeason(client, cat, season) {
     const lineup = readAll()[cat];
     const channel = await channelOf(client, cat);
     if (!channel) return;
-    await syncOwners(client, cat, lineup);
-    const members = await channel.guild.members.fetch();
+    const members = await allMembers(channel.guild); // fails: nothing is touched, tried again in 15 min
+    await syncOwners(client, cat, lineup, members);
     let removed = 0;
     for (const team of lineup.teams) {
         const staff = new Set([...team.owners, ...team.principals].map(p => p.id));
         const drivers = members.filter(m => m.roles.cache.has(team.roleId) && !staff.has(m.id));
         for (const m of drivers.values()) {
+            if (signedSince(cat, season.since).has(m.id)) continue;
             await m.roles.remove(team.roleId).then(() => removed++, err => console.error(`❌ [Lineups] ${m.user.tag}:`, err.message));
         }
-        team.drivers = Array(MAIN_SEATS).fill(null);
-        team.reserves = Array(RESERVE_SEATS).fill(null);
     }
-    const next = { ...lineup, season: season.key, title: season.title, order: await teamOrder(cat, season.key), messageId: null };
+    const order = await teamOrder(cat, season.key) || lineup.order;
+    // Seats read again: a contract may have come into force meanwhile.
+    const stored = readAll()[cat].teams;
+    const kept = signedSince(cat, season.since);
+    const seats = (list, size) => {
+        const stay = (list || []).filter(p => p?.id && kept.has(p.id));
+        return [...stay, ...Array(Math.max(0, size - stay.length)).fill(null)];
+    };
+    for (const team of lineup.teams) {
+        const now = stored.find(t => t.roleId === team.roleId);
+        team.drivers = seats(now?.drivers, MAIN_SEATS);
+        team.reserves = seats(now?.reserves, RESERVE_SEATS);
+    }
+    const next = { ...lineup, season: season.key, title: season.title, order, messageId: null };
+    syncTeams(cat, next); // the teams were still in the old season's order
     writeAll({ ...readAll(), [cat]: next });
     await postMessage(channel, cat, next, await renderLineup(next));
     console.log(`🏁 [Lineups] ${cat}: ${season.title} posted, team role removed from ${removed} driver(s).`);
 }
 
+// Between seasons: the order follows last season's results as they're uploaded.
+async function reorder(client, cat, season) {
+    const order = await teamOrder(cat, season.key);
+    const all = readAll();
+    if (!order || !all[cat] || order.join() === (all[cat].order || []).join()) return;
+    writeAll({ ...all, [cat]: { ...all[cat], order } });
+    await refreshMessage(client, cat);
+    console.log(`🔀 [Lineups] ${cat}: teams reordered by last season's standings.`);
+}
+
+// ---------------------------------------------------------------- mobile leagues
+
+/** The mobile leagues' season change: drivers are free, team owners only stop driving. */
+async function newMobileSeason(client, cat, season) {
+    const config = readConfig();
+    const channel = await client.channels.fetch(config.league_channels?.[cat]).catch(() => null);
+    const manager = config.league_manager_roles?.[cat];
+    if (!channel || !manager) throw new Error('contracts channel or team owner role not found');
+    const teams = Object.entries(config.team_roles).filter(([, t]) => t.league === cat).map(([id]) => id);
+    const seats = Object.values(config.seat_roles[cat]).filter(Boolean);
+    const members = await allMembers(channel.guild);
+    let free = 0, owners = 0;
+    for (const m of members.values()) {
+        // Only who drives (has a seat role): the rest of the team's staff stays.
+        if (!seats.some(id => m.roles.cache.has(id)) || signedSince(cat, season.since).has(m.id)) continue;
+        const owner = m.roles.cache.has(manager);
+        const remove = [...(owner ? [] : teams), ...seats].filter(id => m.roles.cache.has(id));
+        await m.roles.remove(remove).then(() => (owner ? owners++ : free++), err => console.error(`❌ [Lineups] ${m.user.tag}:`, err.message));
+    }
+    writeJson(seasonsFile, { ...readJson(seasonsFile), [cat]: season.key });
+    console.log(`🏁 [Lineups] ${cat} ${season.key}: ${free} driver(s) free, ${owners} team owner(s) stopped driving and keep their team.`);
+}
+
+async function checkMobileSeason(client, cat, config, now = Date.now()) {
+    const season = currentSeason(cat, config, now);
+    const known = readJson(seasonsFile)[cat];
+    if (known === season.key) return;
+    const win = getWindow(cat, config, now);
+    // Nothing stored (first time, or file lost): only right after a season, never mid-season.
+    const justChanged = win.open === false && now - season.since < 3 * WEEK_MS;
+    if (known || justChanged) return newMobileSeason(client, cat, season);
+    writeJson(seasonsFile, { ...readJson(seasonsFile), [cat]: season.key });
+}
+
+const mobileLeagues = config => Object.keys(config.seat_roles || {}).filter(cat => !config.lineups?.[cat] && config.starters?.format?.[cat]);
+
 function startLineupLoop(client) {
     clientRef = client;
     let first = true;
-    const check = async () => {
+    let busy = false;
+    const checkAll = async () => {
         const config = readConfig();
         for (const cat of lineupLeagues(config)) {
             try {
@@ -444,12 +529,23 @@ function startLineupLoop(client) {
                 const season = currentSeason(cat, config);
                 if (!lineup?.teams) await startLineup(client, cat);
                 else if (lineup.season !== season.key) await newSeason(client, cat, season);
-                else if (first) await refreshMessage(client, cat); // on start: catch up with what changed while off
+                // On start: catch up with what changed while off. No message: the new grid couldn't be posted.
+                else if (first || !lineup.messageId) await refreshMessage(client, cat);
+                if (lineup?.season === season.key && !getWindow(cat, config).open) await reorder(client, cat, season);
             } catch (err) {
                 console.error(`❌ [Lineups] ${cat}:`, err.message);
             }
         }
+        for (const cat of mobileLeagues(config)) {
+            await checkMobileSeason(client, cat, config).catch(err => console.error(`❌ [Lineups] ${cat} season change:`, err.message));
+        }
         first = false;
+    };
+    const check = async () => {
+        if (busy) return; // a season change still removing roles
+        busy = true;
+        await checkAll().catch(err => console.error('❌ [Lineups] Check failed:', err.message));
+        busy = false;
     };
     check();
     setInterval(check, CHECK_MS);
