@@ -37,6 +37,9 @@ function startCleanupLoop() {
     const run = () => {
         try { cleanupOldData(); }
         catch (err) { console.error('❌ [Cleanup]', err.message); }
+        // Mobile stewards: reports of two seasons ago and older.
+        try { require('../stewards/stewardService').cleanupOld(); }
+        catch (err) { console.error('❌ [Cleanup] Stewards:', err.message); }
     };
     run();
     setInterval(run, CHECK_INTERVAL_MS);

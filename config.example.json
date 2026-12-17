@@ -7,7 +7,7 @@
     },
     "mobile": {
       "id": "000000000000000000",
-      "commands": [ "offercontract", "release", "attend", "removeattendance", "setattendance", "message", "Edit message", "dotd", "incidents", "report", "share-pov", "start-deadline" ],
+      "commands": [ "offercontract", "release", "attend", "removeattendance", "setattendance", "message", "Edit message", "dotd", "incidents", "report", "share-pov", "start-deadline", "steward-activity" ],
       "message_roles": [ "000000000000000000", "000000000000000000", "000000000000000000" ],
       "log_channel": "000000000000000000",
       "dotd_roles": [ "000000000000000000" ],

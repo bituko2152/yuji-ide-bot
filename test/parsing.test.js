@@ -57,6 +57,22 @@ test('game results table -> CSV (humans only, DNF, fastest lap)', () => {
     assert.equal(csv[1].fastest_lap, 'true'); // a DNF can hold the fastest lap
 });
 
+test('race CSV: a driver who lost their quali time still counts, an absurd race time is a DNF', () => {
+    const rows = [
+        { index: 0, name: 'Ana', id: '1:a', quali: 22.15, grid: 1, total: 842.75, best: 22.2 },
+        { index: 1, name: 'Tim', id: '2:t', quali: 22.27, grid: 2, total: 2828.62, best: 23.1 },
+        { index: 2, name: 'Rejoined', id: '3:r', quali: 1e6, grid: 3, total: 866.6, best: 22.12 },
+        { index: 3, name: 'Spectator', id: '4:s', quali: 1e6, grid: 0, total: 1e6, best: 1e6 }
+    ];
+    const csv = parseCsv(buildCsv(rows, true));
+    assert.deepEqual(csv.map(r => [r.driver, r.dnf, r.fastest_lap]),
+        [['Ana', 'false', 'false'], ['Rejoined', 'false', 'true'], ['Tim', 'true', 'false']]);
+    assert.equal(csv[1].quali_time_ms, '');
+    assert.equal(csv[2].race_time_ms, '');
+    // Qualifying still needs a quali time.
+    assert.deepEqual(parseCsv(buildCsv(rows, false)).map(r => r.driver), ['Ana', 'Tim']);
+});
+
 test('a race cut short: provisional order by laps, then who got there first', () => {
     const recorder = {
         roster: [{ idx: 0, name: 'Ana', id: '1:a', grid: 2 }, { idx: 1, name: 'Bob', id: '2:b', grid: 1 }, { idx: 2, name: 'AI', id: 'ai', grid: 3 }],

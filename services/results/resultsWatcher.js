@@ -55,8 +55,12 @@ function parseRow(f) {
 
 // Same rows as CSV, columns named like the Supabase "results" table
 // (times in ms) so a confirmed file can be imported as is.
+// Players with no time at all (spectators in the lobby) are left out. In the
+// race, someone who rejoined after qualifying has lost their quali time but
+// still raced: kept if they have a race time or a lap.
 function buildCsv(rows, isRace) {
-    const humans = rows.sort((a, b) => a.index - b.index).filter(r => r.id.includes(':') && r.quali < NO_TIME);
+    const ran = r => (isRace ? r.total < NO_TIME || r.best < NO_TIME : r.quali < NO_TIME);
+    const humans = rows.sort((a, b) => a.index - b.index).filter(r => r.id.includes(':') && ran(r));
     const ms = s => (s < NO_TIME ? Math.round(s * 1000) : '');
     const cell = v => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 
@@ -67,16 +71,18 @@ function buildCsv(rows, isRace) {
         header = ['position', 'driver', 'quali_time_ms', 'gap_ms'];
         lines = humans.map((r, i) => [i + 1, r.name, ms(r.quali), i ? ms(r.quali - pole) : 0]);
     } else {
+        // A DNF has no race time, or sometimes one far too long (more than twice
+        // the winner's: the time until the session closed, e.g. 2828 s vs 842 s).
+        const winner = Math.min(...humans.map(r => r.total));
+        const isDnf = r => r.total >= NO_TIME || r.total > winner * 2;
         // The game's row order is sometimes wrong: finishers by race time, then the DNFs in the game's order.
-        humans.sort((a, b) => (a.total < NO_TIME && b.total < NO_TIME ? a.total - b.total : (a.total >= NO_TIME) - (b.total >= NO_TIME)));
-        const finishers = humans.filter(r => r.total < NO_TIME);
-        const winner = finishers[0]?.total;
+        humans.sort((a, b) => (!isDnf(a) && !isDnf(b) ? a.total - b.total : isDnf(a) - isDnf(b)));
         // Fastest lap among ALL drivers: a DNF can hold it too (league rule).
         const fastest = Math.min(...humans.filter(r => r.best < NO_TIME).map(r => r.best));
         header = ['position', 'driver', 'grid', 'quali_time_ms', 'race_time_ms', 'gap_ms', 'best_lap_ms', 'fastest_lap', 'dnf'];
         lines = humans.map((r, i) => {
-            const dnf = r.total >= NO_TIME;
-            return [i + 1, r.name, r.grid, ms(r.quali), ms(r.total), dnf ? '' : ms(r.total - winner),
+            const dnf = isDnf(r);
+            return [i + 1, r.name, r.grid, ms(r.quali), dnf ? '' : ms(r.total), dnf ? '' : ms(r.total - winner),
             ms(r.best), r.best === fastest, dnf];
         });
     }

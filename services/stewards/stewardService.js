@@ -6,6 +6,7 @@ const {
 const { readConfig } = require('../core/config');
 const { getWindow, WEEK_MS } = require('../starters/starterCalendar');
 const { allMembers } = require('../core/members');
+const { stewardActivity, staleData } = require('./activity');
 const { INFRACTIONS, CHOICES, PPTS_TABLES, choice, penaltyFor, bansReached } = require('./rulebook');
 
 /*
@@ -31,6 +32,11 @@ const { INFRACTIONS, CHOICES, PPTS_TABLES, choice, penaltyFor, bansReached } = r
  *                         vote; a steward closes it -> accepted (penalty changed)
  *                         or rejected, published in the decisions channel.
  *                         OMRL decisions are final: no appeals.
+ *  /steward-activity      Head Stewards: share of closed votes each steward
+ *                         voted in (last 7 / 30 / 90 days or this season).
+ *
+ * Seasons are the penalty points ones (UMRL calendar). Reports of two seasons
+ * ago and older are deleted (points, bans and appeals only count this season).
  *
  * State in data/stewards.json.
  */
@@ -534,6 +540,49 @@ async function publishAppeal(client, id, thread) {
 
 const isStewardComponent = customId => customId.startsWith(ID);
 
+// ---------------------------------------------------------------- activity / cleanup
+
+// The penalty points season now, as reports store it: the latest one with a
+// report (it starts with the R1 reports, not when the last race is over).
+const seasonNow = () => Math.max(0, ...Object.values(readAll().reports).filter(r => typeof r.createdAt === 'number').map(r => r.season || 0));
+
+const PERIODS = { '7': '7 days', '30': '30 days', '90': '90 days', season: 'season' };
+const dayOf = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/Madrid' });
+
+/** /steward-activity: Head Stewards only, only they see it. */
+async function showActivity(interaction) {
+    if (!isMobile(interaction.guildId)) return interaction.reply(ephemeral('❌ This only works on the mobile server.'));
+    if (!isHead(interaction.member)) return interaction.reply(ephemeral('❌ Only Head Stewards can see steward activity.'));
+    const choice = interaction.options.getString('period') || '30';
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const ids = await stewardIds(interaction.guild).catch(() => null);
+    if (!ids) return interaction.editReply('❌ The stewards couldn\'t be loaded. Try again in a minute.');
+    const season = seasonNow();
+    const period = choice === 'season' ? { season } : { days: Number(choice), now: Date.now() };
+    const rows = stewardActivity(readAll().reports, ids, period);
+    const title = choice === 'season' ? `this season (S${season})` : `the last ${PERIODS[choice]}`;
+    const total = Math.max(0, ...rows.map(r => r.total));
+    if (!total) return interaction.editReply(`📊 No closed votes in ${title} yet.`);
+    const lines = rows.map(r => (r.pct === null
+        ? `\`  — \` <@${r.id}> · no votes to count`
+        : `\`${String(r.pct).padStart(3)}%\` <@${r.id}> · voted in ${r.voted} of ${r.total}${r.since ? ` · since ${dayOf(r.since)}` : ''}`));
+    const text = [`📊 **Steward activity** · ${title}`, '', ...lines].join('\n');
+    return interaction.editReply({ content: text.slice(0, 2000), allowedMentions: { parse: [] } });
+}
+
+/** Deletes reports of two seasons ago and older, and their appeal counts. */
+function cleanupOld() {
+    const all = readAll();
+    const season = seasonNow();
+    if (!season) return;
+    const stale = staleData(all, season);
+    if (!stale.reports.length && !stale.appeals.length) return;
+    for (const id of stale.reports) delete all.reports[id];
+    for (const s of stale.appeals) delete all.appeals[s];
+    writeAll(all);
+    console.log(`🧹 [Stewards] Removed ${stale.reports.length} report(s) and ${stale.appeals.length} season(s) of appeal counts from old seasons.`);
+}
+
 async function handleComponent(interaction) {
     const action = interaction.customId.split(':')[1];
     const handlers = { report: submitReport, vote: handleVote, votes: showVotes, close: closeVote, pick: pickInfraction, publish, appeal };
@@ -543,5 +592,5 @@ async function handleComponent(interaction) {
 
 module.exports = {
     isMobile, openReport, openWindow, sharePov, openReportsAgainst, isStewardComponent, handleComponent,
-    lastRace, leagueOf
+    lastRace, leagueOf, showActivity, cleanupOld
 };

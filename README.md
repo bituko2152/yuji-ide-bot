@@ -15,7 +15,7 @@ which lets the bot read live races and host game lobbies itself, without running
 | Area | Feature |
 |---|---|
 | **Race control** | `/report`: incident reports with steward voting, penalty points and a corrected result posted as a reply; every decision is saved in Supabase for the website |
-| | **Mobile stewarding** on the mobile server, following its rulebook: `/report` with a form (driver, explanation, clip), `/share-pov` for the reported driver, hidden steward votes, penalties from the escalation tables and season penalty points with bans, published decisions and appeals in private threads |
+| | **Mobile stewarding** on the mobile server, following its rulebook: `/report` with a form (driver, explanation, clip), `/share-pov` for the reported driver, hidden steward votes, penalties from the escalation tables and season penalty points with bans, published decisions and appeals in private threads, and `/steward-activity` for Head Stewards (share of closed votes each steward voted in) |
 | **League admin** | Weekly *starters* board (`/attend`): sign-ups per team, approval from the team owner, team owners setting their lineup (`/setattendance`), opening and closing times per league, rendered as an image |
 | | Driver contracts (`/offercontract`) with automatic role assignment, on two servers; PC leagues announce each signing with a generated banner (driver, number, flag, team logo and car) |
 | | `/release`: drivers leave their team, or a team owner ends a contract by mutual agreement |
