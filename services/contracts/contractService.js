@@ -35,6 +35,8 @@ async function announceWithCard(channel, member, contract, fromShort) {
 }
 
 async function grantContract(client, contract) {
+    // A league that no longer exists: its team roles may belong to another league now.
+    if (!readConfig().league_channels?.[contract.categoria]) return;
     const guild = await client.guilds.fetch(contract.guildId).catch(() => null);
     if (!guild) return;
 

@@ -9,6 +9,32 @@ const { isReplayButton, handleReplayButton } = require('../replay/webLink');
 
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
+/** The offer's embed with its outcome, from what's stored. */
+function outcomeEmbed(embed, contract) {
+    const declined = contract.status === 'declined';
+    return EmbedBuilder.from(embed)
+        .setColor(declined ? '#e74c3c' : '#2ecc71')
+        .addFields({
+            name: 'Status',
+            value: declined
+                ? `❌ Declined by <@${contract.toUserId}>`
+                : `✅ Accepted by <@${contract.toUserId}> — the team and league roles will be granted automatically <t:${Math.floor(contract.grantAt / 1000)}:R>.`
+        });
+}
+
+/**
+ * Shows the outcome on the offer, for everyone, and removes its buttons. If
+ * Discord got our answer too late (over 3 s: "Unknown interaction"), the
+ * message is edited as a normal one, which has no time limit.
+ */
+async function showOutcome(interaction, contract) {
+    const view = { embeds: [outcomeEmbed(interaction.message.embeds[0], contract)], components: [] };
+    await interaction.update(view).catch(err => {
+        console.error(`⚠️ [Contracts] Answer to ${interaction.user.tag} failed (${err.message}): editing the offer instead.`);
+        return interaction.message.edit(view);
+    });
+}
+
 async function handleContractButton(interaction) {
     const [, action, contractId] = interaction.customId.split('_'); // contract_accept_<id> / contract_decline_<id>
     const contract = contractStore.getContract(contractId);
@@ -20,23 +46,20 @@ async function handleContractButton(interaction) {
         return interaction.reply({ content: '❌ This offer is not for you.', flags: MessageFlags.Ephemeral });
     }
     if (contract.status !== 'pending') {
+        // Already answered but the buttons are still there: the outcome was never shown.
+        if (interaction.message.components.length) return showOutcome(interaction, contract);
         return interaction.reply({ content: `⚠️ This offer was already **${contract.status}**.`, flags: MessageFlags.Ephemeral });
     }
 
-    const originalEmbed = interaction.message.embeds[0];
+    // A league that no longer exists (CL and JL became EL): the offer can only be declined.
+    if (action === 'accept' && !require('./config').readConfig().league_channels?.[contract.categoria]) {
+        return interaction.reply({ content: `❌ **${contract.categoria}** no longer exists: ask the team for a new offer.`, flags: MessageFlags.Ephemeral });
+    }
 
     if (action === 'decline') {
-        contractStore.updateContract(contractId, c => { c.status = 'declined'; });
+        const declined = contractStore.updateContract(contractId, c => { c.status = 'declined'; });
         console.log(`❌ [Contracts] ${interaction.user.tag} declined the ${contract.seatLabel} offer from ${contract.teamName} (${contract.categoria}).`);
-
-        const updatedEmbed = EmbedBuilder.from(originalEmbed)
-            .setColor('#e74c3c')
-            .addFields({ name: 'Status', value: `❌ Declined by ${interaction.user}` });
-
-        // Publicly visible edit — everyone in the channel sees the outcome,
-        // not just the person who clicked the button.
-        await interaction.update({ embeds: [updatedEmbed], components: [] });
-        return;
+        return showOutcome(interaction, declined);
     }
 
     if (action === 'accept') {
@@ -47,22 +70,13 @@ async function handleContractButton(interaction) {
         }
         const now = Date.now();
         const grantAt = now + TWENTY_FOUR_HOURS_MS;
-        contractStore.updateContract(contractId, c => {
+        const accepted = contractStore.updateContract(contractId, c => {
             c.status = 'accepted';
             c.acceptedAt = now;
             c.grantAt = grantAt;
         });
         console.log(`🤝 [Contracts] ${interaction.user.tag} accepted the ${contract.seatLabel} offer from ${contract.teamName} (${contract.categoria}); roles in 24 h.`);
-
-        const updatedEmbed = EmbedBuilder.from(originalEmbed)
-            .setColor('#2ecc71')
-            .addFields({
-                name: 'Status',
-                value: `✅ Accepted by ${interaction.user} — the team and league roles will be granted automatically <t:${Math.floor(grantAt / 1000)}:R>.`
-            });
-
-        await interaction.update({ embeds: [updatedEmbed], components: [] });
-        return;
+        return showOutcome(interaction, accepted);
     }
 }
 
@@ -108,4 +122,4 @@ async function handleButtonInteraction(interaction) {
     return false;
 }
 
-module.exports = { handleButtonInteraction };
+module.exports = { handleButtonInteraction, handleContractButton };

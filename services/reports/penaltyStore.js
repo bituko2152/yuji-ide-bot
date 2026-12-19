@@ -10,7 +10,7 @@ const db = require('../core/supabase');
 
 // "JLS22AR1" / "JL S22A R1" -> { league, season, division, round }
 function parseRound(text) {
-    const m = String(text || '').replace(/\s+/g, '').match(/^(UL|CL|JL|AL)S?(\d+)([AB])?R(\d+)$/i);
+    const m = String(text || '').replace(/\s+/g, '').match(/^(UL|EL|AL|CL|JL)S?(\d+)([AB])?R(\d+)$/i);
     return m ? { league: m[1].toUpperCase(), season: Number(m[2]), division: m[3]?.toUpperCase() || null, round: Number(m[4]) } : null;
 }
 

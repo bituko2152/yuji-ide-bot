@@ -1,5 +1,6 @@
 const { readConfig } = require('../services/core/config');
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const { PC_LEAGUES, hasDivisions, hasQ2 } = require('../services/core/leagues');
 
 /*
  * /upload replay: puts a replay on the website (Replays tab), by hand.
@@ -14,8 +15,6 @@ const { SlashCommandBuilder, MessageFlags } = require('discord.js');
  */
 
 const WORKER = 'https://ur2d-replays.mika2mika.workers.dev';
-const DIVISION_LEAGUES = ['JL', 'AL'];  // seasons split in A/B, rounds start again at 1
-const Q2_LEAGUES = ['UL', 'CL'];         // also a Q2 ("quali2"), as in /results upload
 // Address ending per session (agreed with the website).
 const SUFFIX = { race: '', sprint: '-sprint', quali: '-quali', quali2: '-quali2' };
 const isQuali = session => session === 'quali' || session === 'quali2';
@@ -73,12 +72,12 @@ module.exports = {
             .setDescription('Put a replay on the website (Replays tab)')
             .addStringOption(opt => opt.setName('session').setDescription('Which session').setRequired(true)
                 .addChoices({ name: 'Race', value: 'race' }, { name: 'Sprint race', value: 'sprint' },
-                    { name: 'Qualifying', value: 'quali' }, { name: 'Qualifying 2 (UL / CL)', value: 'quali2' }))
+                    { name: 'Qualifying', value: 'quali' }, { name: 'Qualifying 2', value: 'quali2' }))
             .addStringOption(opt => opt.setName('league').setDescription('League').setRequired(true)
-                .addChoices(...['UL', 'CL', 'JL', 'AL'].map(l => ({ name: l, value: l }))))
+                .addChoices(...PC_LEAGUES.map(l => ({ name: l, value: l }))))
             .addIntegerOption(opt => opt.setName('season').setDescription('Season number, e.g. 26').setRequired(true).setMinValue(1))
-            .addIntegerOption(opt => opt.setName('round').setDescription('Round (JL/AL: round within the A or B half)').setRequired(true).setMinValue(1))
-            .addStringOption(opt => opt.setName('division').setDescription('JL/AL: half of the season')
+            .addIntegerOption(opt => opt.setName('round').setDescription('Round (A/B seasons: round within the half)').setRequired(true).setMinValue(1))
+            .addStringOption(opt => opt.setName('division').setDescription('A/B seasons: half of the season')
                 .addChoices({ name: 'A', value: 'A' }, { name: 'B', value: 'B' }))
             .addStringOption(opt => opt.setName('message').setDescription('Link or id of the message with the replay (default: the newest one here)'))
             .addAttachmentOption(opt => opt.setName('file').setDescription('Or the replay .html file'))),
@@ -99,11 +98,12 @@ module.exports = {
         const session = interaction.options.getString('session');
         const league = interaction.options.getString('league');
         const division = interaction.options.getString('division');
-        const needsDivision = DIVISION_LEAGUES.includes(league);
+        const config = readConfig();
+        const needsDivision = hasDivisions(league, config);
         if (needsDivision && !division) return interaction.reply({ content: `❌ ${league} seasons are split in A/B: set \`division\`.`, flags: MessageFlags.Ephemeral });
         if (!needsDivision && division) return interaction.reply({ content: `❌ ${league} has no divisions: leave \`division\` empty.`, flags: MessageFlags.Ephemeral });
 
-        const twoPart = (cfg.q2_leagues || Q2_LEAGUES).includes(league);
+        const twoPart = hasQ2(league, config);
         if (session === 'quali2' && !twoPart) return interaction.reply({ content: `❌ ${league} has no Q2.`, flags: MessageFlags.Ephemeral });
 
         const target = replayPath(league, interaction.options.getInteger('season'), division, interaction.options.getInteger('round'), session);

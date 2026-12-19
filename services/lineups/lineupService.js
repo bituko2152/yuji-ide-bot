@@ -24,8 +24,8 @@ const contractStore = require('../contracts/contractStore');
  * and reserves come from contracts and /release; owners also from roles (team
  * role + league manager role). Teams are the league's ones in config team_roles,
  * ordered by last season's constructors' standings (new teams last). "Edit message" on it changes the stored grid,
- * so a person can fix anything. The Monday after a season's last race (JL:
- * after A and after B) a new message is posted, seats are emptied and drivers
+ * so a person can fix anything. The Monday after a season's last race (A/B
+ * seasons: after A and after B) a new message is posted, seats are emptied and drivers
  * lose the team role (owners and principals keep it). Contracts that came into
  * force after that Monday are the new season's: they stay. Until the first race,
  * the teams are reordered if last season's standings change on the website.
@@ -68,7 +68,7 @@ function currentSeason(cat, config, now = Date.now()) {
     let cycle = Math.floor(idx / 13);
     const pos = ((idx % 13) + 13) % 13;
     const halves = s.format[cat] === 'AB';
-    const short = s.format[cat] === '5'; // EMRL: every half is a season of its own
+    const short = s.format[cat] === '5'; // EL, EMRL: every half is a season of its own
     const second = pos >= 5 && pos < 11;
     const sinceWeek = idx - (pos >= 11 ? pos - 11 : second && (halves || short) ? pos - 5 : pos + 2);
     let half = null;
@@ -158,8 +158,13 @@ async function supabaseFlags(ids) {
 // Full team names ("OneTime Nismo RS") for teams the message didn't name yet.
 async function teamNames(shorts) {
     if (!shorts.length) return {};
-    const rows = await select('teams', 'name,short_name', { short_name: `in.(${shorts.join(',')})` }).catch(() => []);
-    return Object.fromEntries(rows.map(r => [r.short_name, r.name]));
+    const list = `in.(${shorts.join(',')})`;
+    const [rows, aliases] = await Promise.all([
+        select('teams', 'name,short_name', { short_name: list }).catch(() => []),
+        // A team under another short name (config "ASN" is teams "RSR"): the alias's name.
+        select('team_aliases', 'alias,short_name', { short_name: list }).catch(() => [])
+    ]);
+    return Object.fromEntries([...aliases.map(a => [a.short_name, a.alias]), ...rows.map(r => [r.short_name, r.name])]);
 }
 
 async function renderLineup(lineup) {
@@ -191,17 +196,27 @@ async function channelOf(client, cat) {
 
 /**
  * The order of the teams: last season's constructors' standings on the website
- * (JL: the previous half), teams that weren't in it at the end. Returns team
- * role ids, or null if there are none or they can't be loaded.
+ * (A/B seasons: the previous half), teams that weren't in it at the end. A
+ * league's first season has none: config leagues.<code>.order_from gives other
+ * leagues' standings to use, one after the other ({ "S1": [["CL", "S23"],
+ * ["JL", "S23B"]] }). Returns team role ids, or null if there are none or they
+ * can't be loaded.
  */
+const failing = new Set(); // leagues whose standings failed to load last time
 async function teamOrder(cat, seasonKey) {
     const [, n, half] = seasonKey.match(/^S(\d+)([AB])?$/);
     const prev = half === 'B' ? `S${n}A` : `S${n - 1}${half ? 'B' : ''}`;
+    const sources = readConfig().leagues?.[cat]?.order_from?.[seasonKey] || [[cat, prev]];
     const loaded = await Promise.all([
-        webTeamStandings(cat, prev),
+        Promise.all(sources.map(([league, label]) => webTeamStandings(league, label))).then(lists => lists.flat()),
         select('team_aliases', 'team_id,short_name', { short_name: 'not.is.null' })
-    ]).catch(err => {
-        console.error(`❌ [Lineups] ${cat}: ${prev} standings not loaded (${err.message}).`);
+    ]).then(res => {
+        failing.delete(cat);
+        return res;
+    }, err => {
+        // Retried every check: only the first failure of a streak is logged.
+        if (!failing.has(cat)) console.error(`❌ [Lineups] ${cat}: ${sources.map(s => s.join(' ')).join(' + ')} standings not loaded (${err.message}); trying again every ${CHECK_MS / 60000} min.`);
+        failing.add(cat);
         return null;
     });
     if (!loaded?.[0].length) return null;
@@ -282,10 +297,13 @@ async function syncOwners(client, cat, lineup, known = null) {
 }
 
 // Rewrites the league's message from the stored grid.
+// A league no longer in the config (CL, JL): its grid stays stored as it was.
+const archived = cat => !readConfig().lineups?.[cat];
+
 async function refreshMessage(client, cat) {
     const all = readAll();
     const lineup = all[cat];
-    if (!lineup) return;
+    if (!lineup || archived(cat)) return;
     const before = snapshot(lineup);
     await syncOwners(client, cat, lineup);
     logChanges(cat, before, lineup.teams, 'team roles');
@@ -352,7 +370,7 @@ function hasFreeSeat(cat, teamRoleId, seatType, pendingUserIds = []) {
 async function signDriver(client, cat, teamRoleId, userId, seatType) {
     const all = readAll();
     const lineup = all[cat];
-    if (!lineup) return;
+    if (!lineup || archived(cat)) return;
     const before = snapshot(lineup);
     removeDriver(lineup, userId);
     const team = teamOf(lineup, teamRoleId);
@@ -369,7 +387,7 @@ async function releaseDriver(client, cat, userId) {
     const all = readAll();
     const lineup = all[cat];
     const before = snapshot(lineup);
-    if (!lineup || !removeDriver(lineup, userId)) return;
+    if (!lineup || archived(cat) || !removeDriver(lineup, userId)) return;
     logChanges(cat, before, lineup.teams, 'released');
     writeAll({ ...all, [cat]: lineup });
     await refreshMessage(client, cat);
@@ -471,6 +489,10 @@ async function newSeason(client, cat, season) {
     console.log(`🏁 [Lineups] ${cat}: ${season.title} posted, team role removed from ${removed} driver(s).`);
 }
 
+// "S1A" -> "S1": the league stopped splitting its seasons in halves. The same
+// season under another name, not a new one: nobody loses their seat or roles.
+const onlyRenamed = (stored, key) => /^S\d+A$/.test(stored || '') && stored.slice(0, -1) === key;
+
 // Between seasons: the order follows last season's results as they're uploaded.
 async function reorder(client, cat, season) {
     const order = await teamOrder(cat, season.key);
@@ -527,6 +549,11 @@ function startLineupLoop(client) {
             try {
                 const lineup = readAll()[cat];
                 const season = currentSeason(cat, config);
+                if (lineup?.teams && onlyRenamed(lineup.season, season.key)) {
+                    console.log(`✏️ [Lineups] ${cat}: ${lineup.season} is now ${season.key}, grid kept.`);
+                    lineup.season = season.key;
+                    writeAll({ ...readAll(), [cat]: lineup });
+                }
                 if (!lineup?.teams) await startLineup(client, cat);
                 else if (lineup.season !== season.key) await newSeason(client, cat, season);
                 // On start: catch up with what changed while off. No message: the new grid couldn't be posted.
@@ -553,5 +580,5 @@ function startLineupLoop(client) {
 
 module.exports = {
     startLineupLoop, hasFreeSeat, signDriver, releaseDriver, staffTeams, seatTeam, runsTeam,
-    applyEdit, lineupOfMessage, refreshMessage, messageText, MAX_TEXT, currentSeason, parseLineup, renderLineup, teamOrder
+    applyEdit, onlyRenamed, lineupOfMessage, refreshMessage, messageText, MAX_TEXT, currentSeason, parseLineup, renderLineup, teamOrder
 };

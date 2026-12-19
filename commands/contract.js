@@ -105,13 +105,20 @@ module.exports = {
             });
         }
 
+        // Answer first: Discord only waits 3 s, and posting the offer can take longer.
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
         const targetMember = await interaction.guild.members.fetch(target.id).catch(() => null);
         if (!targetMember) {
-            return interaction.reply({ content: '❌ Could not find that member in the server.', flags: MessageFlags.Ephemeral });
+            return interaction.editReply('❌ Could not find that member in the server.');
         }
 
-        if (!lineups.hasFreeSeat(categoria, team.roleId, seatType, waitingFor(categoria, team.roleId, seatType))) {
-            return interaction.reply({ content: `❌ The ${seatLabel.toLowerCase()} seat is full or there are no free seats at **${team.name}**: use /release first.`, flags: MessageFlags.Ephemeral });
+        const waiting = waitingFor(categoria, team.roleId, seatType);
+        if (waiting.includes(target.id)) {
+            return interaction.editReply(`ℹ️ ${target} already accepted a ${seatLabel} offer from **${team.name}**: the roles are granted 24 hours after accepting.`);
+        }
+        if (!lineups.hasFreeSeat(categoria, team.roleId, seatType, waiting)) {
+            return interaction.editReply(`❌ The ${seatLabel.toLowerCase()} seat is full or there are no free seats at **${team.name}**: use /release first.`);
         }
 
         const contractId = randomUUID();
@@ -161,6 +168,6 @@ module.exports = {
         });
 
         console.log(`📝 [Contracts] ${interaction.user.tag} offered ${target.tag} a ${seatLabel} seat at ${team.name} (${categoria}).`);
-        return interaction.reply({ content: `✅ ${seatLabel} offer sent to ${target} for **${team.name}**.`, flags: MessageFlags.Ephemeral });
+        return interaction.editReply(`✅ ${seatLabel} offer sent to ${target} for **${team.name}**.`);
     }
 };

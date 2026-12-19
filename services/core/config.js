@@ -65,7 +65,8 @@ function expand(raw) {
         team_roles,
         starters: {
             ...raw.calendar,
-            channels: perLeague(leagues, l => l.channels?.starters),
+            // No race time yet (calendar.closes empty): no starters for that league.
+            channels: perLeague(leagues, l => (l.calendar && !l.calendar.closes ? undefined : l.channels?.starters)),
             closes: calendar('closes'),
             first_season: calendar('first_season'),
             format: calendar('format'),

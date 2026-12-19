@@ -74,24 +74,25 @@ function getWindow(cat, config, now = Date.now()) {
     const base = { weekStart, opensAt: openingTime(cat, config, weekStart), closesAt: closingTime(cat, config, weekStart) };
     const cycle = Math.floor(idx / CYCLE_WEEKS);
     const pos = idx % CYCLE_WEEKS;
-
     const firstHalf = pos <= 4;
     const secondHalf = pos >= 6 && pos <= 10;
+    // Format "5": every half is a season of its own, two per cycle.
+    const season = s.first_season[cat] + (s.format[cat] === '5' ? cycle * 2 + (pos <= 5 ? 0 : 1) : cycle);
+    // A league that starts later (EL, first_season -1 with two seasons per cycle: its S1 is the next cycle): nothing before it.
+    if (season < 1) return { status: 'before' };
     if (!firstHalf && !secondHalf) return { ...base, open: false };
-
-    const season = s.first_season[cat] + cycle;
 
     let roundName;
     if (s.format[cat] === '10') {
-        // UL / CL: R1..R10 in a single season
+        // UL: R1..R10 in a single season
         const round = firstHalf ? pos + 1 : pos; // pos 6 -> R6 ... pos 10 -> R10
         roundName = `${cat}S${season}R${round}`;
     } else if (s.format[cat] === '5') {
-        // EMRL: every half is a season of its own (R1..R5), two seasons per cycle
+        // EL / EMRL: R1..R5 of a season, then R1..R5 of the next one
         const round = firstHalf ? pos + 1 : pos - 5;
-        roundName = `${cat}S${s.first_season[cat] + cycle * 2 + (firstHalf ? 0 : 1)}R${round}`;
+        roundName = `${cat}S${season}R${round}`;
     } else {
-        // JL / AL: R1..R5 of "A", then R1..R5 of "B"
+        // AL: R1..R5 of "A", then R1..R5 of "B"
         const letter = firstHalf ? 'A' : 'B';
         const round = firstHalf ? pos + 1 : pos - 5;
         roundName = `${cat}S${season}${letter}R${round}`;

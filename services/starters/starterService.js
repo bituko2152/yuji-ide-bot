@@ -382,6 +382,7 @@ async function remindHosts(client, config) {
     if (!cfg?.channel) return;
     const before = (cfg.minutes ?? 5) * 60 * 1000;
     for (const cat of Object.keys(config.report_leagues || {})) {
+        if (!config.starters.closes?.[cat]) continue; // no race time yet
         const win = getWindow(cat, config);
         if (!win.open || Date.now() < win.closesAt - before || Date.now() >= win.closesAt) continue;
         const meta = starterStore.getMeta();
@@ -428,6 +429,13 @@ async function tick(client) {
                 // Closing time changed in config.json for this week's round -> apply it.
                 if (current?.open && current.weekStart === win.weekStart && current.closesAt !== win.closesAt) {
                     starterStore.updateRound(cat, r => { r.closesAt = win.closesAt; });
+                    requestBoardUpdate(client, cat);
+                }
+
+                // The round was renamed in config.json (EL "S1A" -> "S1"): same round, new name.
+                if (current?.open && win.open && current.weekStart === win.weekStart && current.roundName !== win.roundName) {
+                    console.log(`✏️ [Starters] ${cat}: ${current.roundName} is now ${win.roundName}.`);
+                    starterStore.updateRound(cat, r => { r.roundName = win.roundName; });
                     requestBoardUpdate(client, cat);
                 }
 

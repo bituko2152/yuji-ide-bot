@@ -8,10 +8,18 @@
 const STORE_URL = 'https://ur2desports.com/build/ur2d-store.js';
 const WEB_CODES = { CL: 'hl' }; // the website's code, when it isn't ours in lower case
 
-async function getText(url) {
-    const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
-    if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
-    return res.text();
+// Wispbyte's network drops some requests ("fetch failed"): one more try before giving up.
+async function getText(url, tries = 2) {
+    const host = new URL(url).host;
+    try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status} from ${host}`);
+        return await res.text();
+    } catch (err) {
+        if (tries > 1) return new Promise(r => setTimeout(r, 5000)).then(() => getText(url, tries - 1));
+        const cause = err.cause?.code || err.cause?.message;
+        throw err.message.includes(host) ? err : new Error(`${host}: ${err.message}${cause ? ` (${cause})` : ''}`);
+    }
 }
 
 /** Where a season's standings are: { sheetId, tab, short, pts } (columns), or null if the website doesn't have it. */
