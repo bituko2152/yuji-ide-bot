@@ -13,12 +13,14 @@ const S = require('../starters/starterService');
  * Only in a media channel ("leagues.<code>.channels.media"), which also says the
  * league. The file goes to Storage "media" with the same names as the rest:
  *   liveries/UL/S26/UL_S26_LSA.png          main livery (one per season)
- *   liveries/JL/S23A/JL_S23A_TCR_R3.png     special livery (one per round)
+ *   liveries/EL/S1A/EL_S1A_TCR_R3.png     special livery (one per round)
  * and a row in "liveries". The same main livery, or the same round's special,
  * again replaces the file and the row.
  */
 
-const LEAGUES = ['UL', 'CL', 'JL']; // PC leagues; AL has no team owners
+const { hasDivisions } = require('../core/leagues');
+
+const LEAGUES = ['UL', 'EL']; // PC leagues; AL has no team owners
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_SIDE = 4096; // decoded to 64 MB at most: bigger pictures could take the bot down
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -56,7 +58,7 @@ async function execute(interaction) {
     const config = readConfig();
     const league = leagueOfChannel(interaction.channelId, config);
     if (!league) {
-        return interaction.reply({ content: '❌ Use this in your league\'s media channel (UL, CL or JL).', flags: MessageFlags.Ephemeral });
+        return interaction.reply({ content: '❌ Use this in your league\'s media channel (UL or EL).', flags: MessageFlags.Ephemeral });
     }
     const team = S.teamsOf(league, config).find(t => S.isTO(interaction.member, t.roleId, league, config));
     if (!team) {
@@ -70,8 +72,9 @@ async function execute(interaction) {
     const note = interaction.options.getString('note')?.trim() || null;
 
     const problem =
-        !season ? '❌ `season` must look like `26`, or `23A` / `23B` in JL.' :
-        season.division && league !== 'JL' ? '❌ Only JL seasons have an A or B half.' :
+        !season ? '❌ `season` must look like `26`, or `1A` / `1B` in seasons split in halves.' :
+        season.division && !hasDivisions(league, config) ? `❌ ${league} seasons have no A or B half.` :
+        !season.division && hasDivisions(league, config) ? `❌ ${league} seasons are split in halves: use e.g. \`1A\` or \`1B\`.` :
         special && !round ? '❌ A special livery needs its `round`.' :
         !special && round ? '❌ `round` is only for special liveries.' :
         !/\.png$/i.test(file.name) && file.contentType !== 'image/png' ? '❌ The image must be a PNG.' :

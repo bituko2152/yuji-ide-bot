@@ -25,6 +25,11 @@ async function handleContractButton(interaction) {
 
     const originalEmbed = interaction.message.embeds[0];
 
+    // A league that no longer exists (CL and JL became EL): the offer can only be declined.
+    if (action === 'accept' && !require('./config').readConfig().league_channels?.[contract.categoria]) {
+        return interaction.reply({ content: `❌ **${contract.categoria}** no longer exists: ask the team for a new offer.`, flags: MessageFlags.Ephemeral });
+    }
+
     if (action === 'decline') {
         contractStore.updateContract(contractId, c => { c.status = 'declined'; });
         console.log(`❌ [Contracts] ${interaction.user.tag} declined the ${contract.seatLabel} offer from ${contract.teamName} (${contract.categoria}).`);

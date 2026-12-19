@@ -56,6 +56,8 @@
   "leagues": {
     "UL": {
       "report": true,
+      "q2": true,
+      "tyre_rule": true,
       "channels": { "contracts": "000000000000000000", "lineup": "000000000000000000", "starters": "000000000000000000", "schedule": "000000000000000000", "media": "000000000000000000" },
       "roles": { "manager": "000000000000000000", "driver": "000000000000000000" },
       "calendar": { "closes": "17:50", "first_season": 26, "format": "10", "independent_slots": 6 },
@@ -71,35 +73,24 @@
         "MZM": { "role": "000000000000000000", "color": "#ff00be" }
       }
     },
-    "CL": {
+    "EL": {
       "report": true,
+      "q2": null,
+      "tyre_rule": null,
       "channels": { "contracts": "000000000000000000", "lineup": "000000000000000000", "starters": "000000000000000000", "schedule": "000000000000000000", "media": "000000000000000000" },
       "roles": { "manager": "000000000000000000", "driver": "000000000000000000" },
-      "calendar": { "closes": "16:10", "first_season": 23, "format": "10", "independent_slots": 6 },
+      "calendar": { "closes": null, "first_season": 0, "format": "AB", "independent_slots": 6 },
+      "order_from": { "S1A": [["CL", "S23"], ["JL", "S23B"]] },
       "teams": {
-        "VLP": { "role": "000000000000000000", "color": "#0e45a9" },
-        "RGT": { "role": "000000000000000000", "color": "#f0f0f0" },
         "SWR": { "role": "000000000000000000", "color": "#2383ff" },
-        "CPR": { "role": "000000000000000000", "color": "#adadad" },
-        "ARR": { "role": "000000000000000000", "color": "#006e00" },
         "ASN": { "role": "000000000000000000", "color": "#9e6bff" },
-        "PRO": { "role": "000000000000000000", "color": "#dbdbcf" },
-        "HKB": { "role": "000000000000000000", "color": "#101ca3" }
-      }
-    },
-    "JL": {
-      "report": true,
-      "channels": { "contracts": "000000000000000000", "lineup": "000000000000000000", "starters": "000000000000000000", "schedule": "000000000000000000", "media": "000000000000000000" },
-      "roles": { "manager": "000000000000000000", "driver": "000000000000000000" },
-      "calendar": { "closes": "15:15", "first_season": 23, "format": "AB", "independent_slots": 6 },
-      "teams": {
-        "8SR": { "role": "000000000000000000", "color": "#e67e22" },
-        "AJR": { "role": "000000000000000000", "color": "#053D25" },
+        "CPR": { "role": "000000000000000000", "color": "#adadad" },
+        "HKB": { "role": "000000000000000000", "color": "#101ca3" },
         "SPR": { "role": "000000000000000000", "color": "#ff0000" },
+        "BRR": { "role": "000000000000000000", "color": "#018700" },
         "TCR": { "role": "000000000000000000", "color": "#008b40" },
-        "DCR": { "role": "000000000000000000", "color": "#6c9eb9" },
         "ALR": { "role": "000000000000000000", "color": "#9b0003" },
-        "BRR": { "role": "000000000000000000", "color": "#018700" }
+        "DCR": { "role": "000000000000000000", "color": "#6c9eb9" }
       }
     },
     "AL": {
@@ -198,8 +189,8 @@
     "days": {
       "monday":    { "format": "UL length", "league": "UL", "races": 2 },
       "tuesday":   { "format": "Sprint",    "league": "UL", "laps": 8, "races": 4, "rain": false },
-      "wednesday": { "format": "JL length", "league": "JL", "races": 3 },
-      "thursday":  { "format": "CL length", "league": "CL", "races": 2 },
+      "wednesday": { "format": "JL length", "league": "EL", "races": 3 },
+      "thursday":  { "format": "CL length", "league": "EL", "races": 2 },
       "friday":    { "format": "AL length", "league": "AL", "races": 3, "rain": false },
       "saturday":  { "format": "UL length", "league": "UL", "races": 2 }
     }

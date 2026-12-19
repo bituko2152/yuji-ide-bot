@@ -1,6 +1,7 @@
 const { readConfig } = require('../services/core/config');
 const { reportRound } = require('../services/starters/starterCalendar');
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const { PC_LEAGUES } = require('../services/core/leagues');
 const stewards = require('../services/stewards/stewardService');
 const { render, createPoll } = require('../services/reports/reportService');
 
@@ -25,10 +26,7 @@ module.exports = {
             option.setName('category').setDescription('League category')
                 .setRequired(true)
                 .addChoices(
-                    { name: 'UL', value: 'UL' },
-                    { name: 'CL', value: 'CL' },
-                    { name: 'JL', value: 'JL' },
-                    { name: 'AL', value: 'AL' }
+                    ...PC_LEAGUES.map(l => ({ name: l, value: l }))
                 ))
         .addStringOption(option =>
             option.setName('evidence').setDescription('Video link or proof').setRequired(true))

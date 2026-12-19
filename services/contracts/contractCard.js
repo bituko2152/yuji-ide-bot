@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas');
 const { select } = require('../core/supabase');
+const { readConfig } = require('../core/config');
 
 /*
  * The "contract confirmed" banner: driver, new team, seat and the team's car.
@@ -232,8 +233,13 @@ async function findTeam(short, seasonId) {
  */
 async function contractData({ discordId, league, teamShort, fromShort, seat, fallbackName, avatarUrl }) {
     const [lg] = await select('leagues', 'id,logo_url', { code: `eq.${league}` });
-    const seasons = await select('seasons', 'id,number,division', { league_id: `eq.${lg.id}`, order: 'number.desc,division.desc.nullslast', limit: 1 });
-    const season = seasons[0];
+    // The calendar's current season (both halves of an A/B season can already be
+    // in the database), or else the newest one there.
+    const { currentSeason } = require('../lineups/lineupService'); // here: lineupService needs the contracts
+    const [, seasonNo, division] = currentSeason(league, readConfig()).key.match(/^S(\d+)([AB])?$/);
+    const [current] = await select('seasons', 'id,number,division', { league_id: `eq.${lg.id}`, number: `eq.${seasonNo}`, division: division ? `eq.${division}` : 'is.null' });
+    const season = current || (await select('seasons', 'id,number,division', { league_id: `eq.${lg.id}`, order: 'number.desc,division.desc.nullslast', limit: 1 }))[0];
+    if (!season) throw new Error(`no ${league} season in the database`);
 
     const teamFor = short => findTeam(short, season.id);
     const team = await teamFor(teamShort);

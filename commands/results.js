@@ -2,6 +2,7 @@ const { readConfig } = require('../services/core/config');
 const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const R = require('../services/results/resultsWatcher');
 const U = require('../services/results/resultsUpload');
+const { PC_LEAGUES, hasDivisions, hasQ2 } = require('../services/core/leagues');
 
 // Only in the results channel (config "results.channel"), and only for
 // members with one of config "results.allowed_roles"
@@ -11,14 +12,11 @@ function resultsConfig() {
     return config.results || {};
 }
 
-const LEAGUES = ['UL', 'CL', 'JL', 'AL'];
-const DEFAULT_Q2_LEAGUES = ['UL', 'CL'];       // Q1 + Q2
-const DEFAULT_DIVISION_LEAGUES = ['JL', 'AL']; // seasons split in A/B
-
-async function upload(interaction, cfg) {
+async function upload(interaction) {
+    const config = readConfig();
     const league = interaction.options.getString('league');
     const division = interaction.options.getString('division');
-    const needsDivision = (cfg.division_leagues || DEFAULT_DIVISION_LEAGUES).includes(league);
+    const needsDivision = hasDivisions(league, config);
     if (needsDivision && !division) {
         return interaction.reply({ content: `❌ ${league} seasons are split in A/B: set the \`division\` option.`, flags: MessageFlags.Ephemeral });
     }
@@ -37,7 +35,7 @@ async function upload(interaction, cfg) {
             race: interaction.options.getAttachment('race'),
             quali: interaction.options.getAttachment('quali'),
             q2: interaction.options.getAttachment('q2'),
-            needsQ2: (cfg.q2_leagues || DEFAULT_Q2_LEAGUES).includes(league)
+            needsQ2: hasQ2(league, config)
         });
         return interaction.editReply(U.previewMessage(plan));
     } catch (err) {
@@ -69,13 +67,13 @@ module.exports = {
             .setName('upload')
             .setDescription('Upload race + qualifying CSVs to the results database (with preview)')
             .addAttachmentOption(opt => opt.setName('race').setDescription('Race CSV').setRequired(true))
-            .addAttachmentOption(opt => opt.setName('quali').setDescription('Qualifying CSV (Q1 in UL/CL)').setRequired(true))
+            .addAttachmentOption(opt => opt.setName('quali').setDescription('Qualifying CSV (Q1 in leagues with Q2)').setRequired(true))
             .addStringOption(opt => opt.setName('league').setDescription('League').setRequired(true)
-                .addChoices(...LEAGUES.map(l => ({ name: l, value: l }))))
+                .addChoices(...PC_LEAGUES.map(l => ({ name: l, value: l }))))
             .addIntegerOption(opt => opt.setName('season').setDescription('Season number, e.g. 26').setRequired(true).setMinValue(1))
             .addIntegerOption(opt => opt.setName('round').setDescription('Round number, e.g. 3').setRequired(true).setMinValue(1))
-            .addAttachmentOption(opt => opt.setName('q2').setDescription('Q2 CSV (UL/CL)').setRequired(false))
-            .addStringOption(opt => opt.setName('division').setDescription('Division (JL/AL)').setRequired(false)
+            .addAttachmentOption(opt => opt.setName('q2').setDescription('Q2 CSV (leagues with Q2)').setRequired(false))
+            .addStringOption(opt => opt.setName('division').setDescription('Division (leagues with A/B seasons)').setRequired(false)
                 .addChoices({ name: 'A', value: 'A' }, { name: 'B', value: 'B' }))),
 
     async autocomplete(interaction) {
@@ -108,7 +106,7 @@ module.exports = {
         if (!roles.some(id => interaction.member.roles.cache.has(id))) {
             return interaction.reply({ content: '❌ You are not allowed to use this command.', flags: MessageFlags.Ephemeral });
         }
-        if (isUpload) return upload(interaction, cfg);
+        if (isUpload) return upload(interaction);
 
         const key = interaction.options.getString('lobby');
 

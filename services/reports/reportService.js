@@ -52,7 +52,7 @@ function isSteward(member, config) {
 
 // "JLS22AR1" / "CL23R1" -> "JL S22A R1"
 function roundLabel(round) {
-    const m = String(round || '').match(/^(UL|CL|JL|AL)S?(\d+[AB]?)R(\d+)$/i);
+    const m = String(round || '').match(/^(UL|EL|AL|CL|JL)S?(\d+[AB]?)R(\d+)$/i);
     return m ? `${m[1].toUpperCase()} S${m[2].toUpperCase()} R${m[3]}` : (round || 'N/A');
 }
 

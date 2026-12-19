@@ -382,6 +382,7 @@ async function remindHosts(client, config) {
     if (!cfg?.channel) return;
     const before = (cfg.minutes ?? 5) * 60 * 1000;
     for (const cat of Object.keys(config.report_leagues || {})) {
+        if (!config.starters.closes?.[cat]) continue; // no race time yet
         const win = getWindow(cat, config);
         if (!win.open || Date.now() < win.closesAt - before || Date.now() >= win.closesAt) continue;
         const meta = starterStore.getMeta();

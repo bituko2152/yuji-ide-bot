@@ -6,7 +6,7 @@ const { select } = require('./supabase');
  * aren't in Supabase: their color stays in config team_roles.
  */
 
-const PC_LEAGUES = new Set(['UL', 'CL', 'JL', 'AL']);
+const PC_LEAGUES = new Set(require('./leagues').PC_LEAGUES);
 const REFRESH_MS = 60 * 60 * 1000;
 let colors = new Map(); // short name -> color
 

@@ -4,8 +4,7 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 
 const MAX_BYTES = 25 * 1024 * 1024;
-// The tyre rule (two compounds, one stop) only applies in these leagues.
-const TYRE_RULE = /^(UL|CL)/i;
+const { PC_LEAGUES, hasTyreRule } = require('../services/core/leagues');
 
 function allowed(interaction, config) {
     // Main server: the stewards role. Others: their roles in config "incidents".
@@ -32,7 +31,9 @@ function report(result, fileName) {
         const lost = f.names.map(n => `${n} (${f.lost[n] == null ? '?' : `${f.lost[n] > 0 ? '+' : ''}${f.lost[n].toFixed(2)}s`})`).join(', ');
         lines.push(`${f.time.padStart(5)}  lap ${String(lap ?? '?').padEnd(3)} ${f.type}: ${lost}`);
     }
-    if (TYRE_RULE.test(fileName)) {
+    // The tyre rule (two compounds, one stop): leagues with config tyre_rule, by the file name's start.
+    const config = readConfig();
+    if (PC_LEAGUES.some(code => hasTyreRule(code, config) && fileName.toUpperCase().startsWith(code))) {
         const broke = result.tyres.filter(t => t.finished && (new Set(t.sets.filter(Boolean)).size < 2 || !t.stops));
         lines.push('', 'Tyre rule:', ...(broke.length
             ? broke.map(t => `  ${t.name}: ${t.sets.join(' > ')} (${t.stops} stops)`)

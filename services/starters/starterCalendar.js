@@ -74,6 +74,8 @@ function getWindow(cat, config, now = Date.now()) {
     const base = { weekStart, opensAt: openingTime(cat, config, weekStart), closesAt: closingTime(cat, config, weekStart) };
     const cycle = Math.floor(idx / CYCLE_WEEKS);
     const pos = idx % CYCLE_WEEKS;
+    // A league that starts later (first_season 0: its S1 is the next cycle): nothing before it.
+    if (s.first_season[cat] + cycle < 1) return { status: 'before' };
 
     const firstHalf = pos <= 4;
     const secondHalf = pos >= 6 && pos <= 10;
@@ -83,7 +85,7 @@ function getWindow(cat, config, now = Date.now()) {
 
     let roundName;
     if (s.format[cat] === '10') {
-        // UL / CL: R1..R10 in a single season
+        // UL: R1..R10 in a single season
         const round = firstHalf ? pos + 1 : pos; // pos 6 -> R6 ... pos 10 -> R10
         roundName = `${cat}S${season}R${round}`;
     } else if (s.format[cat] === '5') {
@@ -91,7 +93,7 @@ function getWindow(cat, config, now = Date.now()) {
         const round = firstHalf ? pos + 1 : pos - 5;
         roundName = `${cat}S${s.first_season[cat] + cycle * 2 + (firstHalf ? 0 : 1)}R${round}`;
     } else {
-        // JL / AL: R1..R5 of "A", then R1..R5 of "B"
+        // EL / AL: R1..R5 of "A", then R1..R5 of "B"
         const letter = firstHalf ? 'A' : 'B';
         const round = firstHalf ? pos + 1 : pos - 5;
         roundName = `${cat}S${season}${letter}R${round}`;
