@@ -12,27 +12,33 @@ const RAIN = [['⛈', 50], ['🌧', 25], ['🌦', 10], ['☀', 0]];
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
-function parseRounds(text, year) {
+const DATE = new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTHS.map(m => m.slice(0, 3)).join('|')})[a-z]*`, 'i');
+
+// The calendar has no year: the one that puts the round closest to the day it
+// was posted (January's calendar is posted in December).
+function roundDate(month, day, posted) {
+    const year = posted.getUTCFullYear();
+    return [year - 1, year, year + 1].map(y => new Date(Date.UTC(y, month, day)))
+        .reduce((best, d) => (Math.abs(d - posted) < Math.abs(best - posted) ? d : best));
+}
+
+function parseRounds(text, posted) {
     const rounds = [];
     for (const line of text.split('\n')) {
-        const laps = line.match(/\(([\d\s&,]+)\s*Laps?\)/i);
-        const date = line.match(/(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([A-Za-z]+)/);
+        // "(39 Laps)", "(10 & 26 Laps)", "(9 lap Sprint & 22 Lap Feature)"; "(TBA Laps)" isn't ready yet.
+        const laps = line.match(/\(([^()]*\blaps?\b[^()]*)\)/i)?.[1].match(/\d+/g);
+        const date = line.match(DATE);
         if (!laps || !date) continue;
         const month = MONTHS.findIndex(m => m.startsWith(date[2].toLowerCase().slice(0, 3)));
-        if (month < 0) continue;
         const name = line.match(/\[([^\]]+)\]/)?.[1]?.trim() || null;
         const workshop = line.match(/filedetails\/\?id=(\d+)/)?.[1] || null;
         const base = line.match(/Base Game "([^"]+)"/i)?.[1] || null;
         const track = workshop || (base ? base.toLowerCase().replace(/\s+/g, '_') : null);
         if (!track) continue;
-        // "(10 & 26 Laps)" = sprint & feature: the longer one.
-        const lapCount = Math.max(...laps[1].split(/[&,\s]+/).filter(Boolean).map(Number));
+        // Sprint & feature: the longer one.
+        const lapCount = Math.max(...laps.map(Number));
         const rain = RAIN.find(([e]) => line.includes(e))?.[1] ?? 0;
-        rounds.push({ name, track, laps: lapCount, rain, date: new Date(Date.UTC(year, month, Number(date[1]))) });
-    }
-    // A calendar crossing new year (December -> January): later months belong to the next year.
-    for (let i = 1; i < rounds.length; i++) {
-        if (rounds[i].date < rounds[i - 1].date) rounds[i].date.setUTCFullYear(rounds[i].date.getUTCFullYear() + 1);
+        rounds.push({ name, track, laps: lapCount, rain, date: roundDate(month, Number(date[1]), posted) });
     }
     return rounds;
 }
@@ -45,25 +51,30 @@ function sundayOf(d) {
 }
 
 /**
+ * The two newest calendars of a schedule channel (part of the next season is
+ * sometimes posted before the current one ends), newest first; null if the
+ * channel can't be read.
+ */
+async function readCalendars(client, channelId) {
+    const channel = await client.channels.fetch(channelId).catch(() => null);
+    const messages = await channel?.messages.fetch({ limit: 10 }).catch(() => null);
+    if (!messages) return null;
+    return [...messages.values()].sort((a, b) => b.createdTimestamp - a.createdTimestamp)
+        .map(m => parseRounds(m.content || '', new Date(m.createdTimestamp)))
+        .filter(r => r.length >= 1).slice(0, 2);
+}
+
+/**
  * The league round raced this week (on the Sunday of `now`'s week), or null
  * (break week, no calendar).
  */
 async function roundThisWeek(client, channelId, now = new Date()) {
-    const channel = await client.channels.fetch(channelId).catch(() => null);
-    if (!channel) return null;
-    const messages = await channel.messages.fetch({ limit: 10 }).catch(() => null);
-    if (!messages) return null;
     const sunday = sundayOf(now).getTime();
-    // The two newest calendars (part of the next season is sometimes posted
-    // before the current one ends), newest first.
-    const calendars = [...messages.values()].sort((a, b) => b.createdTimestamp - a.createdTimestamp)
-        .map(m => parseRounds(m.content || '', new Date(m.createdTimestamp).getUTCFullYear()))
-        .filter(r => r.length >= 1).slice(0, 2);
-    for (const rounds of calendars) {
+    for (const rounds of await readCalendars(client, channelId) || []) {
         const round = rounds.find(r => r.date.getTime() === sunday);
         if (round) return round;
     }
     return null;
 }
 
-module.exports = { roundThisWeek, parseRounds, sundayOf };
+module.exports = { roundThisWeek, readCalendars, parseRounds, sundayOf };

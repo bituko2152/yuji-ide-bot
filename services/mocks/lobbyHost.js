@@ -31,9 +31,20 @@ const HOST_NAME = 'Yuji Ide';
 // laps (the game accepts more than its menu's 3), [4] qualifying visible, [8] race flag, ... rain 50%, tyres,
 // collisions "same lap only", 60 s after the leader, "Lapped races", pit
 // speed 0.85, medium +3 %, hard +1 %, slipstream x0 / 1.9 / 0.6 / 0.9 / 0.9.
+// [2] tyre wear. The league's own values (LEAGUE_*) replace some of these.
 const BASE_REST = ['20', '1', '1', '1', 'invisible', '0', '0', 'off', '0', '1', '1', '1', '1', 'off', '1', '2', '2', 'rain 50%',
     'soft/medium/hard', 'last', '0', '0', 'same lap only', '60', 'Lapped races', '300', 'off', 'same', 'on', 'on',
     '0.85', '3', '1', '0', '1.90', '0.60', '0.90', '0.90'];
+
+// League settings, Season 27: tyre wear, and the last 8 fields. The game sends
+// slipstream decrease BEFORE increase (send_variables / receive_variables).
+const LEAGUE_TYRE_WEAR = '0.75';
+const LEAGUE_SPEEDS = [
+    '0.90', // pit speed
+    '-2', '-6', // medium and hard tyre speed, %
+    '1.10', '0.50', '0.50', // slipstream amount, length, width
+    '0.40', '0.10' // slipstream decrease, increase
+];
 
 // Formula A: AI line-up (the game always lists it, even with no AI racing) and the "*9" class info.
 const AI = [
@@ -95,7 +106,10 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
     const TAG = cls.tag;
     const hostId = `${rnd()}/${rnd()}/${rnd()}:${Math.random().toString(36).slice(2, 5)}`;
     const settings = { carClass: cls.key, className: cls.name, track, laps, qualiLaps, rain: 0 };
-    const players = [{ id: hostId, name: HOST_NAME, team: 8, num: 6, ping: 50, racing: 0, spectator: true, points: 0.1, flag: '0' }];
+    const players = [{ id: hostId, name: HOST_NAME, team: 8, seat: 1, num: 6, ping: 50, racing: 0, spectator: true, points: 0.1, flag: '0' }];
+    // Players send their car's number; the livery shown is the team's, which isn't always
+    // the same (Formula A: number 8 is team 6). undefined = no car with that number.
+    const teamOf = num => AI.find(a => a.num === num)?.team;
     const byId = id => players.find(p => p.id === id);
     const racers = () => players.filter(p => p.id !== hostId && !p.spectator);
 
@@ -135,6 +149,7 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
         // Yuji doesn't count: counting him added a phantom car.
         const drivers = String(Math.max(1, session ? session.grid.length : racers().length));
         r[1] = drivers;
+        r[2] = LEAGUE_TYRE_WEAR;
         r[3] = String(settings.qualiLaps);
         r[8] = n === 3 ? '1' : '0';
         // num_players_race: how many drivers each game waits for before the chequered
@@ -142,9 +157,7 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
         // driver to finish or quit put the flag out for everybody.
         r[12] = drivers;
         r[17] = `rain ${settings.rain}%`;
-        // League settings: pit speed x0.85, medium +3 %, hard +1 %, slipstream
-        // amount x0 / length x0.3 / width x0.8 / increase x0.1 / decrease x0.5.
-        r.splice(30, 8, '0.85', '3', '1', '0', '0.30', '0.80', '0.10', '0.50');
+        r.splice(30, LEAGUE_SPEEDS.length, ...LEAGUE_SPEEDS);
         return [settings.carClass, settings.carClass, String(settings.laps), ...r];
     };
 
@@ -154,7 +167,7 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
         for (let i = 0; i < 20; i++) {
             const p = players[i];
             // The field before 23 is "spectating".
-            const row = p ? [p.name, p.team, 1, pts(p.points), 1, p.id, p.num, p.racing, p.ping, p.spectator ? 1 : 0, TAG, p.flag]
+            const row = p ? [p.name, p.team, p.seat, pts(p.points), 1, p.id, p.num, p.racing, p.ping, p.spectator ? 1 : 0, TAG, p.flag]
                 : ['0', '0', '0', '-1.0000000000', '0', '0', '0', '0', '0', '0', '0', '0'];
             toAll('*31', 1, 1, i, ...row);
         }
@@ -174,7 +187,7 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
         const standings = [...players.map(p => ({ ...p, isHuman: true })), ...AI].sort((a, b) => b.points - a.points);
         for (let i = 0; i < 20; i++) {
             const p = players[i];
-            const human = p ? [p.name, p.team, 1, pts(p.points), 1, p.id, p.num, '1000000.00000', 0, p.ping, p.spectator ? 1 : 0, TAG]
+            const human = p ? [p.name, p.team, p.seat, pts(p.points), 1, p.id, p.num, '1000000.00000', 0, p.ping, p.spectator ? 1 : 0, TAG]
                 : ['0', '0', '0', '-1.0000000000', '0', '0', '0', '0.00000', '0', '0', '0', '0'];
             const ai = AI[i] || AI[0];
             const s = standings[i];
@@ -199,7 +212,7 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
         const h = players[0];
         for (let i = 0; i < 20; i++) {
             const p = session.grid[i];
-            if (p) send('*33', 3, i, p.name, p.team, 1, 1, p.id, p.num, p.sortKey, i + 1, p.ping, TAG, '');
+            if (p) send('*33', 3, i, p.name, p.team, p.seat, 1, p.id, p.num, p.sortKey, i + 1, p.ping, TAG, '');
             else if (i === session.grid.length) send('*33', 3, i, h.name, h.team, 1, 0, h.id, h.num, (10000000 + (i + 1) / 1e5).toFixed(5), i + 1, h.ping, TAG, '');
             else {
                 const k = i - session.grid.length - 1;
@@ -356,10 +369,10 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
 
     function onMessage(f) {
         switch (f[0]) {
-            case '1': { // join: *1|id|name|team|ping|...
-                const [, id, pname, team, ping] = f;
+            case '1': { // join: *1|id|name|car number|ping|...
+                const [, id, pname, num, ping] = f;
                 if (byId(id)) return;
-                players.push({ id, name: pname, team: Number(team), num: Number(team), ping: Number(ping), racing: 0,
+                players.push({ id, name: pname, team: teamOf(Number(num)) ?? Number(num), seat: 1, num: Number(num), ping: Number(ping), racing: 0,
                     points: 0.1 - players.length * 0.001, flag: 'class:1/track:1' });
                 // As the game's host: the session settings (*33) only go to everybody when a
                 // session starts. Sent on a join or leave mid-race, every game takes them as a
@@ -377,7 +390,14 @@ function createLobbyHost({ name, password = '', carClass = 'formulaa', className
             // Every game in the lobby sends *21|id every 3 s ("still here"). A game that
             // crashed or lost its connection stops, and no *4 ever comes: see dropSilent.
             case '21': { const p = byId(f[1]); if (p) p.lastSeen = Date.now(); break; }
-            case '2': { const p = byId(f[1]); if (p) { p.num = Number(f[2]); sendRoster(); } break; }
+            case '2': { // livery changed: *2|id|car number|seat (1 or 2)
+                const p = byId(f[1]);
+                const team = teamOf(Number(f[2]));
+                if (!p || !team) break;
+                Object.assign(p, { team, num: Number(f[2]), seat: f[3] === '2' ? 2 : 1 });
+                sendRoster();
+                break;
+            }
             case '5': { const p = byId(f[2]); if (p) { p.racing = Number(f[3]); sendRoster(); } break; }
             case '3': { // *3|2|id: pressed Ready; mid-session they get the session and spectate it
                 if (f[1] !== '2' || !session) break;

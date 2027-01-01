@@ -1,4 +1,5 @@
 const { readConfig } = require('../core/config');
+const { readCalendars } = require('../mocks/leagueSchedule');
 
 /*
  * Tracks and car classes of Ultimate Racing 2D 2 that /record can show.
@@ -9,8 +10,9 @@ const { readConfig } = require('../core/config');
  *    using the Workshop id for Workshop items and the key for base ones
  *    (zz2819834039_australia, zzformulaa_3548574750).
  *
- * Base keys come from the game files. Workshop tracks/classes are listed by
- * id in config.json "records" and their titles are read from the Workshop.
+ * Base keys come from the game files. Workshop tracks come from the leagues'
+ * calendars (this season and the last one) and from config.json "records",
+ * which also lists the Workshop classes; titles are read from the Workshop.
  */
 
 const TRACK_KEYS = [
@@ -115,21 +117,47 @@ function workshopIds() {
     }
 }
 
+const CALENDARS_CACHE_MS = 10 * 60 * 1000;
+let calendarTracks = { at: 0, ids: [] }; // Workshop ids in the leagues' calendars, newest calendar first
+let readingCalendars = null;
+
+// Waits for the calendars only the first time; later they refresh in the
+// background, as autocomplete has 3 seconds to answer.
+async function calendarIds(client) {
+    if (Date.now() - calendarTracks.at > CALENDARS_CACHE_MS) {
+        const channels = Object.values(readConfig().mocks.schedule_channels);
+        readingCalendars ||= Promise.all(channels.map(id => readCalendars(client, id)))
+            .then(leagues => {
+                // Discord didn't answer: keep the tracks we had.
+                const ids = leagues.some(l => !l) ? calendarTracks.ids : [];
+                for (const i of [0, 1]) ids.push(...leagues.flatMap(l => l?.[i] || []).map(r => r.track).filter(t => /^\d+$/.test(t)));
+                calendarTracks = { at: Date.now(), ids: [...new Set(ids)] };
+            })
+            .catch(err => console.error('❌ [Record] Calendars:', err.message))
+            .finally(() => { readingCalendars = null; });
+        if (!calendarTracks.at) await readingCalendars;
+    }
+    return calendarTracks.ids;
+}
+
 async function loadTitles(ids) {
     const body = new URLSearchParams({ itemcount: String(ids.length) });
     ids.forEach((id, i) => body.append(`publishedfileids[${i}]`, id));
     const res = await fetch(DETAILS_URL, { method: 'POST', body });
     const json = await res.json();
-    return Object.fromEntries((json.response?.publishedfiledetails || [])
+    const found = Object.fromEntries((json.response?.publishedfiledetails || [])
         .filter(d => d.result === 1)
         .map(d => [d.publishedfileid, d.title]));
+    // Items deleted from the Workshop count as known, so they aren't asked for on every use.
+    return Object.fromEntries(ids.map(id => [id, found[id] || null]));
 }
 
 // Titles of the configured Workshop items, refreshed hourly (and whenever
 // config.json lists an id we don't know yet).
-async function workshopTitles() {
+async function workshopTitles(client) {
+    const calendar = await calendarIds(client);
     const { tracks, classes } = workshopIds();
-    const ids = [...new Set([...Object.keys(tracks), ...Object.keys(classes)])];
+    const ids = [...new Set([...calendar, ...Object.keys(tracks), ...Object.keys(classes)])];
     const missing = ids.some(id => !(id in titles.map));
     if (ids.length && (missing || Date.now() - titles.at > TITLES_CACHE_MS)) {
         loading ||= loadTitles(ids)
@@ -138,18 +166,18 @@ async function workshopTitles() {
             .finally(() => { loading = null; });
         await loading;
     }
-    const pick = list => Object.fromEntries(Object.entries(list)
-        .map(([id, custom]) => [WS + id, custom || titles.map[id] || `Workshop ${id}`]));
-    return { tracks: pick(tracks), classes: pick(classes) };
+    const pick = (list, order = Object.keys(list)) => Object.fromEntries(order
+        .map(id => [WS + id, list[id] || titles.map[id] || `Workshop ${id}`]));
+    return { tracks: pick(tracks, [...calendar, ...Object.keys(tracks)]), classes: pick(classes) };
 }
 
 // Workshop (league) items first, so they show up at the top of the suggestions.
-async function getTracks() {
-    return { ...(await workshopTitles()).tracks, ...TRACKS };
+async function getTracks(client) {
+    return { ...(await workshopTitles(client)).tracks, ...TRACKS };
 }
 
-async function getClasses() {
-    return { ...(await workshopTitles()).classes, ...CLASSES };
+async function getClasses(client) {
+    return { ...(await workshopTitles(client)).classes, ...CLASSES };
 }
 
 // Base class + base track: "formulaa_australia". As soon as the class or the

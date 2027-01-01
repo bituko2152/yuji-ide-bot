@@ -32,7 +32,7 @@ module.exports = {
 
     async autocomplete(interaction) {
         const focused = interaction.options.getFocused(true);
-        const map = focused.name === 'class' ? await catalog.getClasses() : await catalog.getTracks();
+        const map = focused.name === 'class' ? await catalog.getClasses(interaction.client) : await catalog.getTracks(interaction.client);
         return interaction.respond(catalog.search(map, focused.value));
     },
 
@@ -48,7 +48,7 @@ module.exports = {
         }
 
         await interaction.deferReply();
-        const [tracks, classes] = await Promise.all([catalog.getTracks(), catalog.getClasses()]);
+        const [tracks, classes] = await Promise.all([catalog.getTracks(interaction.client), catalog.getClasses(interaction.client)]);
 
         // Only values picked from the autocomplete list are accepted.
         if (!tracks[trackKey] || !classes[classKey]) {

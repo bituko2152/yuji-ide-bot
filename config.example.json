@@ -35,8 +35,9 @@
   },
   "records": {
     "channels": [ "000000000000000000", "000000000000000000", "000000000000000000" ],
-    "workshop_tracks": [ "3548574750", "3786393876", "3663935043", "3803305092", "3476861595", "3614553801", "3756077203", "2825473539" ],
+    "workshop_tracks": [ "3866678835", "3578501543", "3548574750", "3786393876", "3663935043", "3803305092", "3476861595", "3614553801", "3756077203", "2825473539" ],
     "workshop_classes": {
+      "3856308609": "FeS FL Official",
       "3805310984": "Formula eSports Retro",
       "3334952225": "Formula eSports 3",
       "3489117588": "Formula eSports 4",
@@ -184,8 +185,8 @@
     "time": "19:00",
     "notice_minutes": 10,
     "lobby_name": "Yuji Mocks",
-    "car_class": "3805310984",
-    "car_class_name": "FeS Retro [Official]",
+    "car_class": "3856308609",
+    "car_class_name": "FeS FL Official",
     "days": {
       "monday":    { "format": "UL length", "league": "UL", "races": 2 },
       "tuesday":   { "format": "Sprint",    "league": "UL", "laps": 8, "races": 4, "rain": false },
